@@ -3,12 +3,13 @@ import { ArrowLeft, CircleOff, Home as HomeIcon } from 'lucide-react';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './components/Toast';
 import { Home } from './components/Shell';
-import { ForgotPasswordPage, InvitePage, LoginPage, RegisterPage, ResetPasswordPage, VerifyOtpPage } from './pages/AuthPages';
+import { ForgotPasswordPage, InvitePage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/AuthPages';
 import { MenuManagementPage, PublicMenuPage } from './pages/MenuPage';
-import { ProtectedRoute, RestaurantPage, SettingsPage, StaffPage, TablesPage, WorkspaceLayout, WorkspaceOverview } from './pages/Workspace';
+import { AdminAccountsPage, OwnerApplicationsPage, ProtectedRoute, RestaurantPage, SettingsPage, StaffPage, TablesPage, WorkspaceLayout, WorkspaceOverview } from './pages/Workspace';
+import { CustomerDashboard } from './pages/CustomerDashboard';
 
-const staffRoles = ['administrator', 'manager', 'waiter', 'chef', 'cashier'];
-const managementRoles = ['administrator', 'manager'];
+const staffRoles = ['administrator', 'owner', 'manager', 'waiter', 'chef', 'cashier'];
+const managementRoles = ['administrator', 'owner', 'manager'];
 
 function InfoPage({ unauthorized = false }) {
   return <main className="info-page"><div className="info-card"><span className="info-icon"><CircleOff size={25} /></span><span className="eyebrow">{unauthorized ? 'ACCESS RESTRICTED' : 'PAGE NOT FOUND'}</span><h1>{unauthorized ? 'This area isn’t yours to enter.' : 'Looks like we missed a turn.'}</h1><p>{unauthorized ? 'Your account does not have permission to view this page. Contact your system administrator if you need access.' : 'The page you’re looking for may have moved or no longer exists.'}</p><Link className="button button-dark" to={unauthorized ? '/workspace' : '/'}>{unauthorized ? <><ArrowLeft size={16} /> Back to workspace</> : <><HomeIcon size={16} /> Go home</>}</Link></div></main>;
@@ -22,9 +23,11 @@ export default function App() {
     <Route path="/register" element={<RegisterPage />} />
     <Route path="/forgot-password" element={<ForgotPasswordPage />} />
     <Route path="/reset-password" element={<ResetPasswordPage />} />
-    <Route path="/verify-otp" element={<VerifyOtpPage />} />
     <Route path="/staff-invite" element={<InvitePage />} />
     <Route path="/unauthorized" element={<InfoPage unauthorized />} />
+    <Route element={<ProtectedRoute roles={['customer']} />}>
+      <Route path="/dashboard" element={<CustomerDashboard />} />
+    </Route>
     <Route element={<ProtectedRoute roles={staffRoles} />}>
       <Route path="/workspace" element={<WorkspaceLayout />}>
         <Route index element={<WorkspaceOverview />} />
@@ -34,6 +37,10 @@ export default function App() {
           <Route path="restaurant" element={<RestaurantPage />} />
           <Route path="tables" element={<TablesPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route element={<ProtectedRoute roles={['administrator']} />}>
+            <Route path="owners" element={<OwnerApplicationsPage />} />
+            <Route path="administrators" element={<AdminAccountsPage />} />
+          </Route>
         </Route>
       </Route>
     </Route>

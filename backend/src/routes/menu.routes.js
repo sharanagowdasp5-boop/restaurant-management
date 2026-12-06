@@ -51,7 +51,7 @@ router.get('/', validate(requestSchema(empty, empty, itemQuery)), listMenuItems)
 router.get(
   '/manage',
   authenticate,
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(requestSchema(empty, empty, itemQuery)),
   listManageMenuItems,
 );
@@ -59,14 +59,14 @@ router.get(
 router.post(
   '/categories',
   authenticate,
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(requestSchema(z.object(categoryFields))),
   createMenuCategory,
 );
 router.patch(
   '/categories/:id',
   authenticate,
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(requestSchema(z.object({
     name: categoryFields.name.optional(),
     description: categoryFields.description,
@@ -77,7 +77,7 @@ router.patch(
 router.delete(
   '/categories/:id',
   authenticate,
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(requestSchema(empty, z.object({ id }))),
   deleteMenuCategory,
 );
@@ -85,14 +85,14 @@ router.delete(
 router.post(
   '/',
   authenticate,
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(requestSchema(z.object(itemFields))),
   createMenuItem,
 );
 router.patch(
   '/:id',
   authenticate,
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(requestSchema(z.object({
     category: itemFields.category.optional(),
     name: itemFields.name.optional(),
@@ -111,7 +111,7 @@ router.patch(
 router.delete(
   '/:id',
   authenticate,
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(requestSchema(empty, z.object({ id }))),
   deleteMenuItem,
 );

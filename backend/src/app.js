@@ -23,11 +23,13 @@ app.use(pinoHttp({
   redact: ['req.headers.cookie', 'res.headers["set-cookie"]'],
 }));
 app.use(helmet());
-app.use(cors({ origin: config.clientOrigin, credentials: true }));
+app.use(cors({ origin: config.clientOrigins, credentials: true }));
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
 app.use((req, res, next) => {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('origin') && req.get('origin') !== config.clientOrigin) {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+    && req.get('origin')
+    && !config.clientOrigins.includes(req.get('origin'))) {
     return res.status(403).json({ error: 'Request origin is not allowed' });
   }
   return next();
@@ -38,13 +40,15 @@ const authLimiter = rateLimit({
   limit: 30,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
+  skip: () => config.nodeEnv === 'test',
 });
 
-app.get('/api/health', (_req, res) => {
-  const connected = mongoose.connection.readyState === 1;
+app.get('/api/health', async (_req, res) => {
+  const mongoConnected = mongoose.connection.readyState === 1;
+  const connected = mongoConnected;
   res.status(connected ? 200 : 503).json({
     status: connected ? 'ok' : 'unavailable',
-    database: connected ? 'connected' : 'disconnected',
+    database: mongoConnected ? 'connected' : 'disconnected',
   });
 });
 app.use('/api/auth', authLimiter, authRoutes);

@@ -1,7 +1,7 @@
-import mongoose from 'mongoose';
-import { config } from './config.js';
-import { User } from './models.js';
+import { connectDatabase, disconnectDatabase } from './db.js';
 import { hashPassword } from './utils/password.js';
+import { createAuthIdentity } from './auth/identity-store.js';
+import { User } from './models.js';
 
 const email = process.env.ADMIN_EMAIL?.toLowerCase();
 const password = process.env.ADMIN_PASSWORD;
@@ -12,18 +12,18 @@ if (!email || !password || password.length < 10 || Buffer.byteLength(password, '
 }
 
 try {
-  await mongoose.connect(config.mongoUri);
-  const existing = await User.findOne({ role: 'administrator' });
-  if (existing) throw new Error('An administrator already exists. Refusing to create another.');
-  await User.create({
+  await connectDatabase();
+  if (await User.exists({ role: 'administrator' })) {
+    throw new Error('An administrator already exists. Refusing to create another.');
+  }
+  await createAuthIdentity({
     name,
     email,
     role: 'administrator',
     status: 'active',
-    emailVerifiedAt: new Date(),
     passwordHash: await hashPassword(password),
   });
   console.info(`Administrator account created for ${email}`);
 } finally {
-  await mongoose.disconnect();
+  await disconnectDatabase();
 }

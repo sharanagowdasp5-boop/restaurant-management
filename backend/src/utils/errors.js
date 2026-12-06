@@ -1,7 +1,8 @@
 export class AppError extends Error {
-  constructor(message, statusCode = 500) {
-    super(message);
+  constructor(message, statusCode = 500, { expose = false, cause } = {}) {
+    super(message, cause ? { cause } : undefined);
     this.statusCode = statusCode;
+    this.expose = expose;
   }
 }
 

@@ -11,5 +11,8 @@ export function errorHandler(error, req, res, _next) {
     return res.status(400).json({ error: 'Invalid request data' });
   }
   const status = Number.isInteger(error.statusCode) ? error.statusCode : 500;
-  return res.status(status).json({ error: status >= 500 ? 'An unexpected server error occurred' : error.message });
+  const message = status >= 500 && !error.expose
+    ? 'An unexpected server error occurred'
+    : error.message;
+  return res.status(status).json({ error: message });
 }

@@ -22,7 +22,7 @@ const schema = z.object({
 
 router.use(authenticate);
 
-router.get('/', authorize('administrator', 'manager'), asyncHandler(async (_req, res) => {
+router.get('/', authorize('administrator', 'owner', 'manager'), asyncHandler(async (_req, res) => {
   const restaurant = await Restaurant.findOneAndUpdate(
     { key: 'primary' },
     { $setOnInsert: { key: 'primary', name: 'DineFlow Restaurant' } },
@@ -33,7 +33,7 @@ router.get('/', authorize('administrator', 'manager'), asyncHandler(async (_req,
 
 router.patch(
   '/',
-  authorize('administrator', 'manager'),
+  authorize('administrator', 'owner', 'manager'),
   validate(schema),
   asyncHandler(async (req, res) => {
     const restaurant = await Restaurant.findOneAndUpdate(

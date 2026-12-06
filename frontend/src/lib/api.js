@@ -6,6 +6,38 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+let refreshRequest;
+api.interceptors.response.use(undefined, async (error) => {
+  const original = error.config;
+  const authEntryPoints = [
+    '/auth/register',
+    '/auth/register-owner',
+    '/auth/login',
+    '/auth/google',
+    '/auth/forgot-password',
+    '/auth/reset-password',
+    '/auth/accept-invite',
+    '/auth/admin-accounts',
+    '/auth/refresh',
+    '/auth/logout',
+  ];
+  if (error.response?.status !== 401 || !original || original._authRetry
+    || authEntryPoints.some((path) => original.url?.startsWith(path))) {
+    return Promise.reject(error);
+  }
+
+  original._authRetry = true;
+  try {
+    if (!refreshRequest) {
+      refreshRequest = api.post('/auth/refresh').finally(() => { refreshRequest = undefined; });
+    }
+    await refreshRequest;
+    return api(original);
+  } catch {
+    return Promise.reject(error);
+  }
+});
+
 export function getErrorMessage(error) {
   return error.response?.data?.error || error.response?.data?.message || 'Something went wrong. Please try again.';
 }

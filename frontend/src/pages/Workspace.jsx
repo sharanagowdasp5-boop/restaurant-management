@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useNavigate } from 'react-router-dom';
-import { BookOpen, Building2, ChefHat, CircleUserRound, DoorOpen, LayoutDashboard, LogOut, Plus, Settings2, ShieldCheck, Table2, Users, Utensils } from 'lucide-react';
+import { BadgeCheck, BookOpen, Building2, ChefHat, CircleUserRound, Clock3, DoorOpen, LayoutDashboard, LogOut, Plus, Settings2, ShieldCheck, Table2, UserPlus, Users, Utensils, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { api, getErrorMessage } from '../lib/api';
 
 const staffRoles = ['manager', 'waiter', 'chef', 'cashier'];
-const roleLabel = (role) => !role ? 'Unknown role' : role === 'administrator' ? 'System administrator' : role[0].toUpperCase() + role.slice(1);
+const roleLabel = (role) => !role ? 'Unknown role' : role === 'administrator' ? 'System administrator' : role === 'owner' ? 'Restaurant owner' : role[0].toUpperCase() + role.slice(1);
 
 export function ProtectedRoute({ roles }) {
   const { user, loading } = useAuth();
@@ -20,7 +20,7 @@ export function WorkspaceLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { notify } = useToast();
-  const adminOrManager = ['administrator', 'manager'].includes(user.role);
+  const adminOrManager = ['administrator', 'owner', 'manager'].includes(user.role);
   const links = [
     { to: '/workspace', label: 'Overview', icon: LayoutDashboard, end: true },
     ...(adminOrManager ? [
@@ -29,6 +29,10 @@ export function WorkspaceLayout() {
       { to: '/workspace/restaurant', label: 'Restaurant', icon: Building2 },
       { to: '/workspace/tables', label: 'Tables', icon: Table2 },
       { to: '/workspace/settings', label: 'Settings', icon: Settings2 },
+    ] : []),
+    ...(user.role === 'administrator' ? [
+      { to: '/workspace/owners', label: 'Owner applications', icon: Clock3 },
+      { to: '/workspace/administrators', label: 'Admin accounts', icon: UserPlus },
     ] : []),
   ];
 
@@ -60,13 +64,14 @@ export function WorkspaceLayout() {
 
 export function WorkspaceOverview() {
   const { user } = useAuth();
-  const isManager = ['administrator', 'manager'].includes(user.role);
+  const isManager = ['administrator', 'owner', 'manager'].includes(user.role);
   return <section>
     <div className="page-heading"><div><span className="eyebrow">YOUR RESTAURANT, IN FLOW</span><h1>Good day, {user.name?.split(' ')[0]}.</h1><p>Your DineFlow foundation is ready. Here’s where you can get started.</p></div><span className="heading-stamp"><Utensils size={19} /> SINGLE RESTAURANT WORKSPACE</span></div>
     {isManager ? <div className="feature-grid">
       <Link to="/workspace/staff" className="feature-card"><span className="feature-icon"><Users size={20} /></span><span className="feature-step">01 / PEOPLE</span><h2>Staff management</h2><p>Create staff invitations, review access, and keep your team roles up to date.</p><span className="feature-action">Manage your team <span>↗</span></span></Link>
       <Link to="/workspace/restaurant" className="feature-card"><span className="feature-icon feature-icon-warm"><Building2 size={20} /></span><span className="feature-step">02 / PLACE</span><h2>Restaurant details</h2><p>Set the contact, location, currency, and tax information for your restaurant.</p><span className="feature-action">Edit restaurant <span>↗</span></span></Link>
       <Link to="/workspace/tables" className="feature-card"><span className="feature-icon feature-icon-soft"><Table2 size={20} /></span><span className="feature-step">03 / FLOOR</span><h2>Dining tables</h2><p>Set up your dining room tables and keep their availability current.</p><span className="feature-action">View tables <span>↗</span></span></Link>
+      {user.role === 'administrator' && <><Link to="/workspace/owners" className="feature-card"><span className="feature-icon"><Clock3 size={20} /></span><span className="feature-step">04 / APPROVALS</span><h2>Owner applications</h2><p>Review restaurant administrator applications before granting access.</p><span className="feature-action">Review applications <span>↗</span></span></Link><Link to="/workspace/administrators" className="feature-card"><span className="feature-icon feature-icon-warm"><ShieldCheck size={20} /></span><span className="feature-step">05 / SECURITY</span><h2>Admin access</h2><p>Invite additional administrators. Public registration never grants admin access.</p><span className="feature-action">Invite administrator <span>↗</span></span></Link></>}
     </div> : <div className="role-welcome"><span className="feature-icon"><RoleIcon role={user.role} /></span><span className="eyebrow">YOUR ROLE</span><h2>{roleLabel(user.role)}</h2><p>Your account is active and connected to this restaurant. Role-specific service tools will be introduced in upcoming stages.</p><div className="role-line"><ShieldCheck size={17} /> Access is restricted to your assigned role</div></div>}
     <div className="foundation-note"><span>✳</span><p><strong>Stage 1 foundation</strong><br />Authentication, role controls, restaurant settings, and table records are connected to the live API.</p></div>
   </section>;
@@ -122,8 +127,8 @@ export function StaffPage() {
 
   return <section>
     <div className="page-heading"><div><span className="eyebrow">PEOPLE & PERMISSIONS</span><h1>Staff management</h1><p>Invite your team and manage access to the restaurant workspace.</p></div><span className="heading-stamp"><Users size={18} /> STAFF DIRECTORY</span></div>
-    {user.role === 'administrator' && <form className="panel invite-panel" onSubmit={createStaff}>
-      <div className="panel-title"><span className="feature-icon"><Plus size={19} /></span><div><h2>Invite a team member</h2><p>They’ll receive a one-time email code to set up their account.</p></div></div>
+    {['administrator', 'owner', 'manager'].includes(user.role) && <form className="panel invite-panel" onSubmit={createStaff}>
+      <div className="panel-title"><span className="feature-icon"><Plus size={19} /></span><div><h2>Invite a team member</h2><p>They’ll receive a secure invitation link to set up their account.</p></div></div>
       <div className="form-grid">
         <label className="form-field"><span>Full name</span><input name="name" required minLength="2" maxLength="100" placeholder="Team member name" /></label>
         <label className="form-field"><span>Work email</span><input name="email" required type="email" maxLength="254" placeholder="name@restaurant.com" /></label>
@@ -134,8 +139,8 @@ export function StaffPage() {
       <div className="panel-actions">{formError && <p className="field-error" role="alert">{formError}</p>}<button type="submit" className="button button-dark" disabled={saving}>{saving && <span className="spinner" />}Send invitation <Plus size={16} /></button></div>
     </form>}
     <div className="panel directory-panel">
-      <div className="directory-heading"><div><h2>Team directory</h2><p>Staff access is approved by a system administrator.</p></div><span className="count-pill">{staff.length} {staff.length === 1 ? 'MEMBER' : 'MEMBERS'}</span></div>
-      {error ? <div className="empty-state"><p>{error}</p><button className="text-button" type="button" onClick={() => { setBusy(true); setError(''); loadStaff(); }}>Try again</button></div> : busy ? <div className="skeleton-list"><span /><span /><span /></div> : staff.length === 0 ? <div className="empty-state"><Users size={23} /><strong>No staff accounts yet</strong><span>When your team is invited, they’ll appear here.</span></div> : <div className="table-scroll"><table className="data-table"><thead><tr><th>TEAM MEMBER</th><th>ROLE</th><th>EMPLOYEE ID</th><th>ACCESS</th>{user.role === 'administrator' && <th />}</tr></thead><tbody>{staff.map((employee) => <tr key={employee.id}><td><div className="person-cell"><span className="avatar avatar-small">{employee.user?.name?.slice(0, 1).toUpperCase()}</span><span><strong>{employee.user?.name}</strong><small>{employee.user?.email}</small></span></div></td><td>{roleLabel(employee.user?.role || '')}</td><td>{employee.employeeNumber}</td><td><span className={`status-pill status-${employee.user?.status}`}>{employee.user?.status}</span></td>{user.role === 'administrator' && <td className="action-cell">{employee.user?.status === 'pending' && employee.user?.emailVerifiedAt ? <button className="text-button" onClick={() => setStatus(employee.id, 'active')}>Approve</button> : employee.user?.status === 'pending' ? <span className="save-note">Awaiting verification</span> : employee.user?.status === 'active' ? <button className="text-button text-danger" onClick={() => setStatus(employee.id, 'suspended')}>Suspend</button> : employee.user?.status === 'suspended' ? <button className="text-button" onClick={() => setStatus(employee.id, 'active')}>Reactivate</button> : null}</td>}</tr>)}</tbody></table></div>}
+      <div className="directory-heading"><div><h2>Team directory</h2><p>Restaurant owners and system administrators manage staff access.</p></div><span className="count-pill">{staff.length} {staff.length === 1 ? 'MEMBER' : 'MEMBERS'}</span></div>
+      {error ? <div className="empty-state"><p>{error}</p><button className="text-button" type="button" onClick={() => { setBusy(true); setError(''); loadStaff(); }}>Try again</button></div> : busy ? <div className="skeleton-list"><span /><span /><span /></div> : staff.length === 0 ? <div className="empty-state"><Users size={23} /><strong>No staff accounts yet</strong><span>When your team is invited, they’ll appear here.</span></div> :       <div className="table-scroll"><table className="data-table"><thead><tr><th>TEAM MEMBER</th><th>ROLE</th><th>EMPLOYEE ID</th><th>ACCESS</th>{['administrator', 'owner'].includes(user.role) && <th />}</tr></thead><tbody>{staff.map((employee) => <tr key={employee.id}><td><div className="person-cell"><span className="avatar avatar-small">{employee.user?.name?.slice(0, 1).toUpperCase()}</span><span><strong>{employee.user?.name}</strong><small>{employee.user?.email}</small></span></div></td><td>{roleLabel(employee.user?.role || '')}</td><td>{employee.employeeNumber}</td><td><span className={`status-pill status-${employee.user?.status}`}>{employee.user?.status}</span></td>{['administrator', 'owner'].includes(user.role) && <td className="action-cell">{employee.user?.status === 'pending' ? <button className="text-button" onClick={() => setStatus(employee.id, 'active')}>Approve</button> : employee.user?.status === 'active' ? <button className="text-button text-danger" onClick={() => setStatus(employee.id, 'suspended')}>Suspend</button> : employee.user?.status === 'suspended' ? <button className="text-button" onClick={() => setStatus(employee.id, 'active')}>Reactivate</button> : null}</td>}</tr>)}</tbody></table></div>}
     </div>
   </section>;
 }
@@ -236,6 +241,111 @@ export function TablesPage() {
     <div className="table-card-grid">
       {busy ? <LoadingPage /> : tables.length === 0 ? <div className="panel empty-state"><Table2 size={24} /><strong>Your dining room is ready to take shape</strong><span>Add your first table to get started.</span></div> : tables.map((table) => <article className="table-card" key={table._id}><div className="table-card-top"><span className={`status-dot status-dot-${table.status}`} /><span className={`status-pill status-${table.status}`}>{table.status}</span></div><span className="table-number">{table.label}</span><div className="table-card-meta"><span>{table.capacity} seats</span><span>{table.location || 'Dining room'}</span></div><label className="form-field table-status-select"><span>Table status</span><select value={table.status} onChange={(event) => updateStatus(table, event.target.value)}><option value="available">Available</option><option value="occupied">Occupied</option><option value="reserved">Reserved</option><option value="maintenance">Maintenance</option></select></label></article>)}
     </div>
+  </section>;
+}
+
+export function OwnerApplicationsPage() {
+  const { notify } = useToast();
+  const [applications, setApplications] = useState([]);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [rejecting, setRejecting] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const loadApplications = () => api.get('/auth/owner-applications')
+    .then(({ data }) => setApplications(data.applications))
+    .catch((requestError) => setError(getErrorMessage(requestError)))
+    .finally(() => setBusy(false));
+  useEffect(() => { loadApplications(); }, []);
+
+  const approve = async (userId) => {
+    setSaving(true);
+    try {
+      await api.patch(`/auth/owner-applications/${userId}/approve`);
+      notify('Owner account approved.');
+      await loadApplications();
+    } catch (requestError) {
+      notify(getErrorMessage(requestError), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reject = async () => {
+    if (!rejecting) return;
+    setSaving(true);
+    try {
+      await api.patch(`/auth/owner-applications/${rejecting}/reject`);
+      notify('Owner application rejected.');
+      setRejecting(null);
+      await loadApplications();
+    } catch (requestError) {
+      notify(getErrorMessage(requestError), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <section>
+    <div className="page-heading"><div><span className="eyebrow">IDENTITY & ACCESS</span><h1>Owner applications</h1><p>Review restaurant details before granting owner access.</p></div><span className="heading-stamp"><Clock3 size={18} /> ADMIN REVIEW</span></div>
+    <div className="panel owner-applications-panel">
+      <div className="directory-heading"><div><h2>Pending applications</h2><p>Owner registrations are never activated by public signup.</p></div><span className="count-pill">{applications.length} PENDING</span></div>
+      {error ? <div className="empty-state"><p>{error}</p><button className="text-button" type="button" onClick={() => { setBusy(true); setError(''); loadApplications(); }}>Try again</button></div>
+        : busy ? <LoadingPage />
+          : applications.length === 0 ? <div className="empty-state"><BadgeCheck size={24} /><strong>No applications to review</strong><span>Restaurant administrator applications will appear here.</span></div>
+            : <div className="table-scroll"><table className="data-table"><thead><tr><th>APPLICANT</th><th>RESTAURANT</th><th>STATUS</th><th>SUBMITTED</th><th>ACTIONS</th></tr></thead><tbody>
+              {applications.map((application) => {
+                return <tr key={application.userId}>
+                  <td><div className="person-cell"><span className="avatar avatar-small">{application.name.slice(0, 1).toUpperCase()}</span><span><strong>{application.name}</strong><small>{application.email}<br />{application.phone}</small></span></div></td>
+                  <td><strong>{application.restaurantName}</strong><small className="table-subtext">{application.businessAddress || 'Address not provided'}</small></td>
+                  <td><span className="status-pill status-pending">Pending review</span></td>
+                  <td>{new Date(application.submittedAt).toLocaleDateString()}</td>
+                  <td className="action-cell"><button type="button" className="text-button" disabled={saving} onClick={() => approve(application.userId)}>Approve</button><button type="button" className="text-button text-danger" disabled={saving} onClick={() => setRejecting(application.userId)}>Reject</button></td>
+                </tr>;
+              })}
+            </tbody></table></div>}
+    </div>
+    {rejecting && <div className="confirm-backdrop" role="presentation"><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="reject-owner-title">
+      <span className="feature-icon feature-icon-warm"><X size={19} /></span><h2 id="reject-owner-title">Reject this owner application?</h2><p>The account will be suspended and cannot sign in.</p>
+      <div className="confirm-actions"><button type="button" className="button button-light" disabled={saving} onClick={() => setRejecting(null)}>Keep application</button><button type="button" className="button button-dark" disabled={saving} onClick={reject}>{saving && <span className="spinner" />}Reject application</button></div>
+    </section></div>}
+  </section>;
+}
+
+export function AdminAccountsPage() {
+  const { notify } = useToast();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const inviteAdmin = async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = Object.fromEntries(new FormData(formElement).entries());
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await api.post('/auth/admin-accounts', form);
+      setMessage(data.message);
+      notify('Administrator invitation sent.');
+      formElement.reset();
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <section>
+    <PageTitle eyebrow="SYSTEM SECURITY" title="Administrator access" description="Only signed-in administrators can create another administrator account." />
+    <form className="panel admin-invite-panel" onSubmit={inviteAdmin}>
+      <div className="panel-title"><span className="feature-icon feature-icon-warm"><ShieldCheck size={20} /></span><div><h2>Invite an administrator</h2><p>The invitee uses a secure setup link to create a password before signing in.</p></div></div>
+      <div className="form-grid"><label className="form-field"><span>Full name</span><input name="name" required minLength="2" maxLength="100" placeholder="Administrator name" /></label><label className="form-field"><span>Email address</span><input name="email" required type="email" maxLength="254" placeholder="name@restaurant.com" /></label></div>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {message && <p className="form-success" role="status">{message}</p>}
+      <div className="panel-actions"><span className="save-note"><ShieldCheck size={16} /> Role is assigned by the backend</span><button className="button button-dark" type="submit" disabled={saving}>{saving && <span className="spinner" />}Send administrator invite <UserPlus size={16} /></button></div>
+    </form>
   </section>;
 }
 

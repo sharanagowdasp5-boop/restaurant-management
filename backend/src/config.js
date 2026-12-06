@@ -6,6 +6,10 @@ dotenv.config({ path: resolve(dirname(fileURLToPath(import.meta.url)), '../.env'
 
 const required = ['MONGODB_URI', 'JWT_SECRET'];
 const missing = required.filter((key) => !process.env[key]);
+const clientOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 if (missing.length) {
   throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
@@ -30,14 +34,28 @@ if (parsedMongoUri.username && !parsedMongoUri.password) {
   throw new Error('MONGODB_URI is missing the database user password. Add its URL-encoded value in backend/.env.');
 }
 
+if (!clientOrigins.length || clientOrigins.some((origin) => {
+  try {
+    const parsedOrigin = new URL(origin);
+    return !['http:', 'https:'].includes(parsedOrigin.protocol) || parsedOrigin.origin !== origin;
+  } catch {
+    return true;
+  }
+})) {
+  throw new Error('CLIENT_ORIGIN must contain one or more exact HTTP or HTTPS origins separated by commas.');
+}
+
 export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 5000,
-  clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  clientOrigin: clientOrigins[0],
+  clientOrigins,
   dnsServers: (process.env.DNS_SERVERS || '8.8.8.8,1.1.1.1').split(',').map((server) => server.trim()).filter(Boolean),
   mongoUri,
   jwtSecret: process.env.JWT_SECRET,
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '12h',
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '15m',
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   cookieName: process.env.COOKIE_NAME || 'dineflow_session',
+  refreshCookieName: process.env.REFRESH_COOKIE_NAME || 'dineflow_refresh',
   mailFrom: process.env.MAIL_FROM || 'DineFlow <no-reply@example.com>',
 };

@@ -1,11 +1,18 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config.js';
+import { AppError } from '../utils/errors.js';
 
 let transporter;
 
 function getTransporter() {
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASSWORD) {
-    throw new Error('Email delivery is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD.');
+  const requiredSettings = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'];
+  const missingSettings = requiredSettings.filter((setting) => !process.env[setting]);
+  if (missingSettings.length) {
+    throw new AppError(
+      `Email delivery is not configured. Set ${missingSettings.join(', ')} in backend/.env.`,
+      503,
+      { expose: true },
+    );
   }
   if (!transporter) {
     transporter = nodemailer.createTransport({
@@ -18,14 +25,50 @@ function getTransporter() {
   return transporter;
 }
 
-export async function sendOtpEmail(email, code, purpose) {
-  const route = purpose === 'invite' ? '/staff-invite' : purpose === 'verify' ? '/verify-otp' : '/reset-password';
-  const action = purpose === 'invite' ? 'set a password and accept your staff invitation' : purpose === 'verify' ? 'verify your account' : 'reset your password';
-  const link = `${config.clientOrigin}${route}?email=${encodeURIComponent(email)}`;
-  await getTransporter().sendMail({
-    from: config.mailFrom,
-    to: email,
-    subject: purpose === 'verify' ? 'Verify your DineFlow account' : purpose === 'invite' ? 'Your DineFlow staff invitation' : 'Reset your DineFlow password',
-    text: `Use this code to ${action}: ${code}\n\nContinue here: ${link}\n\nThe code expires in 10 minutes. If you did not request this, you can ignore this email.`,
+export function assertEmailDeliveryConfigured() {
+  getTransporter();
+}
+
+async function sendActionEmail({ email, subject, action, link, expiry }) {
+  try {
+    await getTransporter().sendMail({
+      from: config.mailFrom,
+      to: email,
+      subject,
+      text: `${action}\n\nContinue securely here: ${link}\n\nThis link expires in ${expiry}. If you did not request this, you can ignore this email.`,
+    });
+  } catch (cause) {
+    if (cause instanceof AppError) throw cause;
+    throw new AppError('Email delivery failed. Check the SMTP provider settings.', 502, {
+      expose: true,
+      cause,
+    });
+  }
+}
+
+function actionLink(path, token) {
+  const link = new URL(path, `${config.clientOrigin}/`);
+  link.hash = new URLSearchParams({ token }).toString();
+  return link.toString();
+}
+
+export function sendPasswordResetEmail(email, token) {
+  return sendActionEmail({
+    email,
+    subject: 'Reset your DineFlow password',
+    action: 'Use this secure link to choose a new password.',
+    link: actionLink('/reset-password', token),
+    expiry: '30 minutes',
+  });
+}
+
+export function sendInvitationEmail(email, token, role) {
+  const administrator = role === 'administrator';
+  return sendActionEmail({
+    email,
+    subject: administrator ? 'Your DineFlow administrator invitation' : 'Your DineFlow staff invitation',
+    action: 'Use this secure invitation link to set a password and accept your account invitation.',
+    link: actionLink('/staff-invite', token),
+    expiry: '72 hours',
   });
 }

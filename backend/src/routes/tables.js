@@ -14,7 +14,7 @@ const tableFields = {
   location: z.string().trim().max(80).optional(),
 };
 
-router.use(authenticate, authorize('administrator', 'manager'));
+router.use(authenticate, authorize('administrator', 'owner', 'manager'));
 
 router.get('/', asyncHandler(async (_req, res) => {
   const tables = await DiningTable.find().sort({ label: 1 });

@@ -21,7 +21,7 @@ export const createOrder = asyncHandler(async (req, res) => {
 });
 
 export const listOrders = asyncHandler(async (req, res) => {
-  const staffRoles = ['administrator', 'manager', 'cashier', 'waiter', 'chef'];
+  const staffRoles = ['administrator', 'owner', 'manager', 'cashier', 'waiter', 'chef'];
   const filter = staffRoles.includes(req.user.role) ? {} : { customer: req.user.id };
   const orders = await Order.find(filter).populate('customer', 'name email').sort({ createdAt: -1 });
   res.json({ orders });

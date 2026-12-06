@@ -1,26 +1,36 @@
 import mongoose from 'mongoose';
 
 const { Schema, model, models } = mongoose;
-const roles = ['customer', 'manager', 'waiter', 'chef', 'cashier', 'administrator'];
+const roles = ['customer', 'owner', 'manager', 'waiter', 'chef', 'cashier', 'administrator'];
 
 const userSchema = new Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 100 },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
-    passwordHash: { type: String, required: true, select: false },
+    passwordHash: { type: String, select: false },
     role: { type: String, enum: roles, required: true, default: 'customer', index: true },
     status: { type: String, enum: ['pending', 'active', 'suspended'], default: 'pending', index: true },
     phone: { type: String, trim: true, maxlength: 30 },
-    emailVerifiedAt: Date,
-    emailVerificationCodeHash: { type: String, select: false },
-    emailVerificationExpiresAt: Date,
-    passwordResetCodeHash: { type: String, select: false },
-    passwordResetExpiresAt: Date,
+    googleSubject: { type: String, unique: true, sparse: true, select: false },
+    termsAcceptedAt: Date,
     passwordChangedAt: Date,
+    ownerApplication: {
+      restaurantName: { type: String, trim: true, maxlength: 120 },
+      businessAddress: { type: String, trim: true, maxlength: 300 },
+      status: { type: String, enum: ['pending', 'approved', 'rejected'] },
+      submittedAt: Date,
+      reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+      reviewedAt: Date,
+      reviewNote: { type: String, maxlength: 500 },
+    },
   },
   { timestamps: true },
 );
 userSchema.index({ role: 1, status: 1 });
+userSchema.index(
+  { phone: 1 },
+  { unique: true, partialFilterExpression: { phone: { $type: 'string' } } },
+);
 
 const customerSchema = new Schema(
   {
