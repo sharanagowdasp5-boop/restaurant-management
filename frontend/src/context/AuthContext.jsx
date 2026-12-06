@@ -34,8 +34,8 @@ export function AuthProvider({ children }) {
       setUser(data.user);
       return data.user;
     },
-    async loginWithGoogle(credential) {
-      const { data } = await api.post('/auth/google', { credential });
+    async loginWithGoogle(credential, termsAccepted = false) {
+      const { data } = await api.post('/auth/google', { credential, termsAccepted });
       setUser(data.user);
       return data.user;
     },

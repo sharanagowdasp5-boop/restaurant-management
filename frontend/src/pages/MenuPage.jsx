@@ -6,6 +6,16 @@ import { useToast } from '../components/Toast';
 import { api, getErrorMessage } from '../lib/api';
 
 const money = (amount) => `USD ${Number(amount).toFixed(2)}`;
+const parsePricedOptions = (value) => value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+  const separator = line.lastIndexOf(':');
+  if (separator < 1) throw new Error(`Use “name:price” for menu options; invalid entry: ${line}`);
+  const name = line.slice(0, separator).trim();
+  const price = Number(line.slice(separator + 1).trim());
+  if (!name || !Number.isFinite(price) || price < 0) {
+    throw new Error(`Use a non-negative price for menu option: ${line}`);
+  }
+  return { name, price };
+});
 
 function MenuImage({ item }) {
   const [failed, setFailed] = useState(false);
@@ -138,6 +148,16 @@ export function MenuManagementPage() {
     setSaving(true);
     const formElement = event.currentTarget;
     const form = Object.fromEntries(new FormData(formElement).entries());
+    let variants;
+    let addOns;
+    try {
+      variants = parsePricedOptions(form.variants).map(({ name, price }) => ({ name, priceDelta: price }));
+      addOns = parsePricedOptions(form.addOns);
+    } catch (validationError) {
+      notify(validationError.message, 'error');
+      setSaving(false);
+      return;
+    }
     const payload = {
       category: form.category,
       name: form.name.trim(),
@@ -148,6 +168,10 @@ export function MenuManagementPage() {
       dietaryType: form.dietaryType,
       spiceLevel: Number(form.spiceLevel),
       preparationMinutes: Number(form.preparationMinutes),
+      portionSize: form.portionSize.trim(),
+      station: form.station,
+      variants,
+      addOns,
       imageUrl: form.imageUrl.trim(),
     };
     try {
@@ -213,7 +237,11 @@ export function MenuManagementPage() {
           <label className="form-field"><span>Dietary type</span><select name="dietaryType" defaultValue={editingItem?.dietaryType || 'vegetarian'}><option value="vegetarian">Vegetarian</option><option value="vegan">Vegan</option><option value="non_vegetarian">Non-vegetarian</option></select></label>
           <label className="form-field"><span>Spice level (0–5)</span><input name="spiceLevel" type="number" min="0" max="5" defaultValue={editingItem?.spiceLevel ?? 0} /></label>
           <label className="form-field"><span>Prep time (min)</span><input name="preparationMinutes" type="number" min="0" max="600" defaultValue={editingItem?.preparationMinutes ?? 15} /></label>
-          <label className="form-field"><span>Image URL <small>OPTIONAL</small></span><input name="imageUrl" type="url" defaultValue={editingItem?.imageUrl || ''} placeholder="https://…" /></label>
+          <label className="form-field"><span>Portion size</span><input name="portionSize" maxLength="80" defaultValue={editingItem?.portionSize || ''} placeholder="e.g. 250 g" /></label>
+          <label className="form-field"><span>Kitchen station</span><select name="station" defaultValue={editingItem?.station || 'main_kitchen'}><option value="main_kitchen">Main kitchen</option><option value="indian_kitchen">Indian kitchen</option><option value="chinese_kitchen">Chinese kitchen</option><option value="bakery">Bakery</option><option value="beverages">Beverages</option><option value="dessert">Dessert</option></select></label>
+          <label className="form-field"><span>Variants <small>NAME:PRICE EXTRA, ONE PER LINE</small></span><textarea name="variants" rows="3" defaultValue={editingItem?.variants?.map((variant) => `${variant.name}:${variant.priceDelta}`).join('\n') || ''} placeholder="Large:3.00" /></label>
+          <label className="form-field"><span>Add-ons <small>NAME:PRICE, ONE PER LINE</small></span><textarea name="addOns" rows="3" defaultValue={editingItem?.addOns?.map((addOn) => `${addOn.name}:${addOn.price}`).join('\n') || ''} placeholder="Extra cheese:1.50" /></label>
+          <label className="form-field form-grid-wide"><span>Image URL <small>OPTIONAL · HTTPS IMAGE URL</small></span><input name="imageUrl" type="url" defaultValue={editingItem?.imageUrl || ''} placeholder="https://…" /></label>
           <div className="menu-form-actions form-grid-wide"><button className="button button-dark" type="submit" disabled={saving || !categories.length}>{saving ? 'Saving…' : editingItem ? 'Save item' : 'Add item'}</button>{editingItem && <button className="text-button" type="button" onClick={() => setEditingItem(null)}>Cancel editing</button>}</div>
           {!categories.length && <p className="field-error form-grid-wide">Add a category before creating a menu item.</p>}
         </form>

@@ -10,10 +10,6 @@ export async function findAuthUserByEmail(email, { includePasswordHash = false }
   return query;
 }
 
-export async function findAuthUserByPhone(phone) {
-  return User.findOne({ phone });
-}
-
 export async function findAuthUserByPhoneWithPassword(phone) {
   const query = User.findOne({ phone });
   query.select('+passwordHash');

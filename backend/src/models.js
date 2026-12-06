@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { randomBytes } from 'node:crypto';
 
 const { Schema, model, models } = mongoose;
 const roles = ['customer', 'owner', 'manager', 'waiter', 'chef', 'cashier', 'administrator'];
@@ -69,8 +70,15 @@ const tableSchema = new Schema(
   {
     label: { type: String, required: true, trim: true, maxlength: 30 },
     capacity: { type: Number, required: true, min: 1, max: 30 },
-    status: { type: String, enum: ['available', 'occupied', 'reserved', 'maintenance'], default: 'available' },
+    qrCodeId: { type: String, required: true, unique: true, immutable: true, default: () => randomBytes(16).toString('base64url') },
+    status: {
+      type: String,
+      enum: ['available', 'reserved', 'occupied', 'ordering', 'preparing', 'serving', 'payment_pending', 'cleaning', 'out_of_service', 'maintenance'],
+      default: 'available',
+      index: true,
+    },
     location: { type: String, trim: true, maxlength: 80 },
+    assignedWaiter: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },
 );
@@ -107,6 +115,16 @@ const foodItemSchema = new Schema(
     dietaryType: { type: String, enum: ['vegetarian', 'vegan', 'non_vegetarian'], required: true },
     spiceLevel: { type: Number, min: 0, max: 5, default: 0 },
     preparationMinutes: { type: Number, min: 0, max: 600, default: 15 },
+    portionSize: { type: String, trim: true, maxlength: 80, default: '' },
+    station: { type: String, enum: ['main_kitchen', 'indian_kitchen', 'chinese_kitchen', 'bakery', 'beverages', 'dessert'], default: 'main_kitchen', index: true },
+    variants: [{
+      name: { type: String, required: true, trim: true, maxlength: 60 },
+      priceDelta: { type: Number, required: true, min: 0, max: 100000 },
+    }],
+    addOns: [{
+      name: { type: String, required: true, trim: true, maxlength: 60 },
+      price: { type: Number, required: true, min: 0, max: 100000 },
+    }],
     imageUrl: { type: String, maxlength: 2048 },
     available: { type: Boolean, default: true, index: true },
   },
@@ -150,4 +168,23 @@ export const FoodCategory = models.FoodCategory || model('FoodCategory', foodCat
 export const FoodItem = models.FoodItem || model('FoodItem', foodItemSchema);
 export const Reservation = models.Reservation || model('Reservation', reservationSchema);
 export const AuditLog = models.AuditLog || model('AuditLog', auditLogSchema);
+
+const diningRequestSchema = new Schema(
+  {
+    table: { type: Schema.Types.ObjectId, ref: 'DiningTable', required: true, index: true },
+    tableSession: { type: Schema.Types.ObjectId, ref: 'TableSession', required: true, index: true },
+    type: {
+      type: String,
+      enum: ['call_waiter', 'drinking_water', 'extra_plates', 'extra_cutlery', 'tissue', 'request_menu', 'assistance', 'request_manager', 'food_complaint', 'bill_request'],
+      required: true,
+    },
+    details: { type: String, trim: true, maxlength: 500, default: '' },
+    status: { type: String, enum: ['pending', 'accepted', 'in_progress', 'completed', 'escalated'], default: 'pending', index: true },
+    acceptedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    escalatedAt: Date,
+  },
+  { timestamps: true },
+);
+diningRequestSchema.index({ status: 1, createdAt: 1 });
+export const DiningRequest = models.DiningRequest || model('DiningRequest', diningRequestSchema);
 export { roles };

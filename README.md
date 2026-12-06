@@ -71,9 +71,17 @@ npm run build
 npm test
 ```
 
-The frontend runs at `http://localhost:5173` or `http://127.0.0.1:5173`, the API at `http://localhost:5000`, and the health endpoint at `http://localhost:5000/api/health`. Backend tests use provider and database-model mocks; they do not require live database, email, SMS, or Google credentials. A live health check requires MongoDB to be connected.
+The frontend runs at `http://localhost:5173` or `http://127.0.0.1:5173`, the API at `http://localhost:5000`, and the health endpoint at `http://localhost:5000/api/health`. Backend tests use provider and database-model mocks; they do not require live database or provider credentials. A live health check requires MongoDB to be connected.
 
 When opening the frontend from another device or a LAN address, add that exact origin (including scheme and port) to the comma-separated `CLIENT_ORIGIN` value. Avoid wildcard origins.
+
+### Deploy the API on Render
+
+The root `render.yaml` configures the backend service with `backend` as its root directory, `npm ci` as the build command, `npm start` as the start command, and `/api/health` as its health check. Supply `MONGODB_URI` and the exact deployed frontend origin in `CLIENT_ORIGIN`; Render generates `JWT_SECRET`. Do not add a separate MongoDB service if using the existing MongoDB deployment.
+
+For an existing manually configured Render service, use those same root-directory, build, start, and health-check values in **Settings → Build & Deploy**. Set the required environment variables in Render's environment settings. The root URL `/` returns API status, while `/api/health` reports whether the MongoDB connection is available.
+
+The production frontend build uses `frontend/.env.production` to target the deployed API and Socket.IO endpoint. Set `CLIENT_ORIGIN` to the frontend's exact HTTPS origin. Authentication cookies are `SameSite=Strict`; deploy the frontend and API on the same site so browsers send the secure cookies. If they must use different sites, a deliberate cookie/CSRF configuration change is required.
 
 ## Authentication API
 
@@ -99,8 +107,18 @@ Unsafe browser requests must use the configured `CLIENT_ORIGIN`. Refresh and act
 
 Public menu endpoints are available at `/api/menu` and `/api/menu/categories`. Protected menu, restaurant, table, employee, user, and order APIs enforce role authorization on the server. Import `postman/DineFlow_Authentication.postman_collection.json` or `postman/DineFlow_Customer_Registration.openapi.yaml` to exercise authentication; password reset and invitation links require configured SMTP, and Google sign-in requires the OAuth client.
 
+### QR table ordering and service
+
+Managers can create tables with unique QR identities and assign active waiters. From **Workspace → Tables**, staff opens or rotates a table session; the workspace displays a session-specific QR that expires after six hours by default (staff may choose 15 minutes to 12 hours through the API). Rotation invalidates the previously issued code. Settlement closes the session and moves the table to **Cleaning**; only an explicit cleaning confirmation returns it to **Available**.
+
+The session token is a high-entropy bearer credential stored only as a SHA-256 hash in MongoDB. The customer page reads it from the QR URL fragment, removes it from browser history, and sends it in the `X-Table-Session` header. The API checks the active, unexpired session for menu access, order placement, order tracking, and one-tap table requests. Order prices, variants, add-ons, tax, and discounts are validated or calculated server-side. `POST /api/dining/orders` requires an `Idempotency-Key`; an order ID and order number are created server-side. Customers cannot use the authenticated staff order endpoint to bypass the table-session flow.
+
+Waiters can approve/reject orders, track table requests, and progress service; unanswered requests are escalated when the request queue is refreshed after two minutes. Approved orders are distributed to kitchen stations based on each menu item’s station. Kitchen staff progress each item through acceptance, preparation, and ready; the combined order is ready when every item is ready. Managers and cashiers can apply discounts and settle table bills.
+
+An active rotating QR is still a bearer credential: anyone who obtains a live image of it can use it until rotation, expiry, or settlement. QR scanning alone cannot prove physical presence. For stronger venue-presence enforcement, deploy an additional control such as restaurant Wi-Fi validation, NFC, or staff-assisted customer approval.
+
 ## Production notes and boundaries
 
 Use HTTPS, a unique strong `JWT_SECRET`, restricted MongoDB network access, a trusted SMTP provider, and frontend origins that exactly match the comma-separated `CLIENT_ORIGIN` allowlist. Do not expose provider credentials to Vite variables except the public Google client ID.
 
-Menu browsing and the foundational restaurant/admin workflows are connected to the existing API. QR table ordering, cart/checkout, payments, kitchen workflows, and tenant-specific owner workspaces are not included yet.
+The current scope does not include payment-provider processing, reservations/waitlists, table combinations, or binary image storage/upload; menu item images use HTTPS URLs. This project remains a single-restaurant workspace, not a tenant-isolated multi-restaurant service.

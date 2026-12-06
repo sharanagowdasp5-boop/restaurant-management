@@ -39,5 +39,10 @@ api.interceptors.response.use(undefined, async (error) => {
 });
 
 export function getErrorMessage(error) {
-  return error.response?.data?.error || error.response?.data?.message || 'Something went wrong. Please try again.';
+  if (!error.response) {
+    return 'Cannot reach the backend. Check that the API is running and try again.';
+  }
+  return error.response.data?.error
+    || error.response.data?.message
+    || `The server returned an unexpected response (${error.response.status}).`;
 }

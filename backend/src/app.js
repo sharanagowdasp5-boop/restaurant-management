@@ -9,6 +9,7 @@ import mongoose from 'mongoose';
 import authRoutes from './routes/auth.routes.js';
 import menuRoutes from './routes/menu.routes.js';
 import orderRoutes from './routes/order.routes.js';
+import diningRoutes from './routes/dining.js';
 import userRoutes from './routes/users.js';
 import employeeRoutes from './routes/employees.js';
 import restaurantRoutes from './routes/restaurant.js';
@@ -20,7 +21,7 @@ export const app = express();
 app.disable('x-powered-by');
 app.use(pinoHttp({
   enabled: config.nodeEnv !== 'test',
-  redact: ['req.headers.cookie', 'res.headers["set-cookie"]'],
+  redact: ['req.headers.cookie', 'res.headers["set-cookie"]', 'req.headers["x-table-session"]'],
 }));
 app.use(helmet());
 app.use(cors({ origin: config.clientOrigins, credentials: true }));
@@ -43,17 +44,26 @@ const authLimiter = rateLimit({
   skip: () => config.nodeEnv === 'test',
 });
 
-app.get('/api/health', async (_req, res) => {
+app.get('/', (_req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'Restaurant Backend Running',
+    database: 'Check /api/health',
+  });
+});
+
+app.get('/api/health', (_req, res) => {
   const mongoConnected = mongoose.connection.readyState === 1;
-  const connected = mongoConnected;
-  res.status(connected ? 200 : 503).json({
-    status: connected ? 'ok' : 'unavailable',
+  res.status(mongoConnected ? 200 : 503).json({
+    success: mongoConnected,
+    message: mongoConnected ? 'API is working' : 'Database connection unavailable',
     database: mongoConnected ? 'connected' : 'disconnected',
   });
 });
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/menu', menuRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/dining', diningRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/employees', employeeRoutes);
 app.use('/api/restaurant', restaurantRoutes);

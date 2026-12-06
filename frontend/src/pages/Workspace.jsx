@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useNavigate } from 'react-router-dom';
-import { BadgeCheck, BookOpen, Building2, ChefHat, CircleUserRound, Clock3, DoorOpen, LayoutDashboard, LogOut, Plus, Settings2, ShieldCheck, Table2, UserPlus, Users, Utensils, X } from 'lucide-react';
+import { BadgeCheck, BookOpen, Building2, ChefHat, Check, CircleUserRound, Clock3, DoorOpen, LayoutDashboard, LogOut, Pencil, Plus, QrCode, Receipt, Settings2, ShieldCheck, Table2, Trash2, UserPlus, Users, Utensils, X } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { api, getErrorMessage } from '../lib/api';
@@ -30,6 +31,12 @@ export function WorkspaceLayout() {
       { to: '/workspace/tables', label: 'Tables', icon: Table2 },
       { to: '/workspace/settings', label: 'Settings', icon: Settings2 },
     ] : []),
+    ...(['administrator', 'owner', 'manager', 'waiter', 'cashier'].includes(user.role)
+      ? [{ to: '/workspace/service', label: 'Service', icon: CircleUserRound }]
+      : []),
+    ...(['administrator', 'owner', 'manager', 'chef'].includes(user.role)
+      ? [{ to: '/workspace/kitchen', label: 'Kitchen', icon: ChefHat }]
+      : []),
     ...(user.role === 'administrator' ? [
       { to: '/workspace/owners', label: 'Owner applications', icon: Clock3 },
       { to: '/workspace/administrators', label: 'Admin accounts', icon: UserPlus },
@@ -195,13 +202,22 @@ export function RestaurantPage() {
 export function TablesPage() {
   const { notify } = useToast();
   const [tables, setTables] = useState([]);
+  const [waiters, setWaiters] = useState([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const load = () => api.get('/tables').then(({ data }) => setTables(data.tables)).catch((requestError) => setError(getErrorMessage(requestError))).finally(() => setBusy(false));
+  const [editingTable, setEditingTable] = useState(null);
+  const [sessionQr, setSessionQr] = useState(null);
+  const load = () => Promise.all([api.get('/tables'), api.get('/employees')])
+    .then(([tableResponse, employeeResponse]) => {
+      setTables(tableResponse.data.tables);
+      setWaiters(employeeResponse.data.employees.filter((employee) => employee.user?.role === 'waiter' && employee.user.status === 'active'));
+    })
+    .catch((requestError) => setError(getErrorMessage(requestError)))
+    .finally(() => setBusy(false));
   useEffect(() => { load(); }, []);
 
-  const addTable = async (event) => {
+  const saveTable = async (event) => {
     event.preventDefault();
     setSaving(true);
     setError('');
@@ -209,11 +225,12 @@ export function TablesPage() {
     const form = new FormData(formElement);
     const payload = Object.fromEntries(form.entries());
     payload.capacity = Number(payload.capacity);
-    if (!payload.location) delete payload.location;
     try {
-      await api.post('/tables', payload);
+      if (editingTable) await api.patch(`/tables/${editingTable._id}`, payload);
+      else await api.post('/tables', payload);
       formElement.reset();
-      notify('Dining table added.');
+      notify(editingTable ? 'Dining table updated.' : 'Dining table added.');
+      setEditingTable(null);
       await load();
     } catch (requestError) {
       setError(getErrorMessage(requestError));
@@ -232,14 +249,80 @@ export function TablesPage() {
     }
   };
 
+  const assignWaiter = async (table, assignedWaiter) => {
+    try {
+      await api.patch(`/tables/${table._id}`, { assignedWaiter: assignedWaiter || null });
+      notify(`Table ${table.label} assignment updated.`);
+      await load();
+    } catch (requestError) {
+      notify(getErrorMessage(requestError), 'error');
+    }
+  };
+
+  const startSession = async (table) => {
+    if (table.activeSession && !window.confirm('Rotating the QR invalidates the previously displayed ordering code. Continue?')) return;
+    try {
+      const { data } = await api.post(`/tables/${table._id}/session`, { expiresInMinutes: 360 });
+      setSessionQr({ tableId: table._id, url: data.orderingUrl, expiresAt: data.session.expiresAt });
+      notify(`Secure ordering QR is ready for table ${table.label}.`);
+      await load();
+    } catch (requestError) {
+      notify(getErrorMessage(requestError), 'error');
+    }
+  };
+
+  const settleTable = async (table) => {
+    if (!window.confirm(`Confirm the bill is settled for table ${table.label}? The session QR will stop working and the table will move to cleaning.`)) return;
+    try {
+      await api.post(`/tables/${table._id}/settle`);
+      setSessionQr((current) => current?.tableId === table._id ? null : current);
+      notify(`Table ${table.label} moved to cleaning.`);
+      await load();
+    } catch (requestError) {
+      notify(getErrorMessage(requestError), 'error');
+    }
+  };
+
+  const confirmClean = async (table) => {
+    try {
+      await api.post(`/tables/${table._id}/clean`);
+      notify(`Table ${table.label} is available.`);
+      await load();
+    } catch (requestError) {
+      notify(getErrorMessage(requestError), 'error');
+    }
+  };
+
+  const deleteTable = async (table) => {
+    if (!window.confirm(`Delete table ${table.label}? This cannot be undone.`)) return;
+    try {
+      await api.delete(`/tables/${table._id}`);
+      notify(`Table ${table.label} deleted.`);
+      await load();
+    } catch (requestError) {
+      notify(getErrorMessage(requestError), 'error');
+    }
+  };
+
   return <section><div className="page-heading"><div><span className="eyebrow">DINING ROOM SETUP</span><h1>Tables</h1><p>Set up your dining area and keep table status in sync.</p></div><span className="heading-stamp"><Table2 size={18} /> FLOOR PLAN FOUNDATION</span></div>
-    <form className="panel table-add-panel" onSubmit={addTable}>
-      <div className="panel-title"><span className="feature-icon feature-icon-soft"><Plus size={19} /></span><div><h2>Add a dining table</h2><p>Table labels must be unique within your restaurant.</p></div></div>
-      <div className="table-form-grid"><label className="form-field"><span>Table label</span><input name="label" required maxLength="30" placeholder="e.g. T-01" /></label><label className="form-field"><span>Seats</span><input name="capacity" type="number" min="1" max="30" required placeholder="4" /></label><label className="form-field"><span>Location <small>OPTIONAL</small></span><input name="location" maxLength="80" placeholder="e.g. Patio" /></label><button className="button button-dark table-submit" type="submit" disabled={saving}>{saving && <span className="spinner" />}Add table <Plus size={16} /></button></div>
+    <form className="panel table-add-panel" onSubmit={saveTable} key={editingTable?._id || 'new-table'}>
+      <div className="panel-title"><span className="feature-icon feature-icon-soft"><Plus size={19} /></span><div><h2>{editingTable ? 'Edit dining table' : 'Add a dining table'}</h2><p>Every table receives a unique identity and a staff-rotated session QR.</p></div></div>
+      <div className="table-form-grid"><label className="form-field"><span>Table label</span><input name="label" required maxLength="30" defaultValue={editingTable?.label || ''} placeholder="e.g. T-01" /></label><label className="form-field"><span>Seats</span><input name="capacity" type="number" min="1" max="30" required defaultValue={editingTable?.capacity || ''} placeholder="4" /></label><label className="form-field"><span>Location <small>OPTIONAL</small></span><input name="location" maxLength="80" defaultValue={editingTable?.location || ''} placeholder="e.g. Patio" /></label><button className="button button-dark table-submit" type="submit" disabled={saving}>{saving && <span className="spinner" />}{editingTable ? 'Save changes' : 'Add table'} <Plus size={16} /></button>{editingTable && <button className="text-button" type="button" onClick={() => setEditingTable(null)}>Cancel edit</button>}</div>
       {error && <p className="field-error" role="alert">{error}</p>}
     </form>
     <div className="table-card-grid">
-      {busy ? <LoadingPage /> : tables.length === 0 ? <div className="panel empty-state"><Table2 size={24} /><strong>Your dining room is ready to take shape</strong><span>Add your first table to get started.</span></div> : tables.map((table) => <article className="table-card" key={table._id}><div className="table-card-top"><span className={`status-dot status-dot-${table.status}`} /><span className={`status-pill status-${table.status}`}>{table.status}</span></div><span className="table-number">{table.label}</span><div className="table-card-meta"><span>{table.capacity} seats</span><span>{table.location || 'Dining room'}</span></div><label className="form-field table-status-select"><span>Table status</span><select value={table.status} onChange={(event) => updateStatus(table, event.target.value)}><option value="available">Available</option><option value="occupied">Occupied</option><option value="reserved">Reserved</option><option value="maintenance">Maintenance</option></select></label></article>)}
+      {busy ? <LoadingPage /> : tables.length === 0 ? <div className="panel empty-state"><Table2 size={24} /><strong>Your dining room is ready to take shape</strong><span>Add your first table to get started.</span></div> : tables.map((table) => <article className="table-card" key={table._id}>
+        <div className="table-card-top"><span className={`status-dot status-dot-${table.status}`} /><span className={`status-pill status-${table.status}`}>{table.status.replace('_', ' ')}</span><div className="table-card-actions"><button className="icon-button" title={`Edit ${table.label}`} aria-label={`Edit ${table.label}`} onClick={() => { setEditingTable(table); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Pencil size={14} /></button><button className="icon-button icon-danger" title={`Delete ${table.label}`} aria-label={`Delete ${table.label}`} onClick={() => deleteTable(table)}><Trash2 size={14} /></button></div></div>
+        <span className="table-number">{table.label}</span><div className="table-card-meta"><span>{table.capacity} seats</span><span>{table.location || 'Dining room'}</span></div>
+        <label className="form-field table-status-select"><span>Table status</span><select value={table.status} onChange={(event) => updateStatus(table, event.target.value)}><option value={table.status}>{table.status.replace('_', ' ')}</option>{['reserved', 'out_of_service', 'maintenance'].filter((status) => status !== table.status).map((status) => <option value={status} key={status}>{status.replace('_', ' ')}</option>)}</select></label>
+        <label className="form-field table-status-select"><span>Assigned waiter</span><select value={table.assignedWaiter?._id || table.assignedWaiter || ''} onChange={(event) => assignWaiter(table, event.target.value)}><option value="">Unassigned</option>{waiters.map((waiter) => <option value={waiter.user.id} key={waiter.id}>{waiter.user.name}</option>)}</select></label>
+        <div className="table-session-actions">
+          {table.activeSession ? <><span className="table-session-expiry">Session active until {new Date(table.activeSession.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><button className="button button-light button-small" type="button" onClick={() => startSession(table)}><QrCode size={14} /> Rotate session QR</button><button className="text-button text-danger" type="button" onClick={() => settleTable(table)}><Receipt size={14} /> Settle & clean</button></>
+            : table.status === 'cleaning' ? <button className="button button-dark button-small" type="button" onClick={() => confirmClean(table)}><Check size={14} /> Confirm cleaned</button>
+              : <button className="button button-dark button-small" type="button" onClick={() => startSession(table)}><QrCode size={14} /> Start secure session</button>}
+        </div>
+        {sessionQr?.tableId === table._id && <div className="table-session-qr"><QRCodeSVG value={sessionQr.url} size={180} level="M" includeMargin /><strong>Rotating ordering QR</strong><span>Show this code to guests at the table. The code expires {new Date(sessionQr.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} or at settlement.</span><button className="text-button" type="button" onClick={() => setSessionQr(null)}>Hide QR</button></div>}
+      </article>)}
     </div>
   </section>;
 }

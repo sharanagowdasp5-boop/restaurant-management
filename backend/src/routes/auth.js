@@ -118,6 +118,7 @@ router.post(
     restaurantName: z.string().trim().min(2).max(120),
     businessAddress: z.string().trim().max(300).optional(),
     termsAccepted: termsAcceptedSchema,
+    role: z.never().optional(),
   }))),
   asyncHandler(async (req, res) => {
     const { name, email, phone, password, restaurantName, businessAddress } = req.validated.body;
@@ -162,7 +163,7 @@ router.post(
       ? await findAuthUserByEmail(email, { includePasswordHash: true })
       : await findAuthUserByPhoneWithPassword(phone);
     if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
-      throw new AppError('Email or mobile number or password is incorrect', 401);
+      throw new AppError('Email, mobile number, or password is incorrect', 401);
     }
     if (user.status === 'pending') {
       throw new AppError(user.role === 'owner'
@@ -178,9 +179,13 @@ router.post(
 router.post(
   '/google',
   loginLimiter,
-  validate(authSchema(z.object({ credential: z.string().min(20).max(8192) }))),
+  validate(authSchema(z.object({
+    credential: z.string().min(20).max(8192),
+    termsAccepted: z.boolean().optional(),
+  }))),
   asyncHandler(async (req, res) => {
-    const google = await verifyGoogleIdToken(req.validated.body.credential);
+    const { credential, termsAccepted } = req.validated.body;
+    const google = await verifyGoogleIdToken(credential);
     let user = await findAuthUserByGoogleSubject(google.subject);
 
     if (!user) {
@@ -197,6 +202,7 @@ router.post(
           uniqueConflict(error, 'This Google account is already linked to another DineFlow account.');
         }
       } else {
+        if (!termsAccepted) throw new AppError('You must accept the Terms and Conditions to create an account', 400);
         try {
           user = await createAuthIdentity({
             name: google.name,
@@ -204,6 +210,7 @@ router.post(
             googleSubject: google.subject,
             role: 'customer',
             status: 'active',
+            termsAcceptedAt: new Date(),
           });
         } catch (error) {
           uniqueConflict(error, 'Unable to create a customer account for this Google identity.');

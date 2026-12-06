@@ -3,8 +3,14 @@ import { ArrowLeft, CircleOff, Home as HomeIcon } from 'lucide-react';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './components/Toast';
 import { Home } from './components/Shell';
-import { ForgotPasswordPage, InvitePage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/AuthPages';
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+import { InvitePage } from './pages/auth/InvitePage';
+import { LoginPage } from './pages/auth/LoginPage';
+import { RegisterPage } from './pages/auth/RegisterPage';
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
 import { MenuManagementPage, PublicMenuPage } from './pages/MenuPage';
+import { OrderPage } from './pages/OrderPage';
+import { KitchenDashboard, WaiterDashboard } from './pages/Operations';
 import { AdminAccountsPage, OwnerApplicationsPage, ProtectedRoute, RestaurantPage, SettingsPage, StaffPage, TablesPage, WorkspaceLayout, WorkspaceOverview } from './pages/Workspace';
 import { CustomerDashboard } from './pages/CustomerDashboard';
 
@@ -19,6 +25,7 @@ export default function App() {
   return <AuthProvider><ToastProvider><BrowserRouter><Routes>
     <Route path="/" element={<Home />} />
     <Route path="/menu" element={<PublicMenuPage />} />
+    <Route path="/order" element={<OrderPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/register" element={<RegisterPage />} />
     <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -31,6 +38,12 @@ export default function App() {
     <Route element={<ProtectedRoute roles={staffRoles} />}>
       <Route path="/workspace" element={<WorkspaceLayout />}>
         <Route index element={<WorkspaceOverview />} />
+        <Route element={<ProtectedRoute roles={['administrator', 'owner', 'manager', 'waiter', 'cashier']} />}>
+          <Route path="service" element={<WaiterDashboard />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={['administrator', 'owner', 'manager', 'chef']} />}>
+          <Route path="kitchen" element={<KitchenDashboard />} />
+        </Route>
         <Route element={<ProtectedRoute roles={managementRoles} />}>
           <Route path="staff" element={<StaffPage />} />
           <Route path="menu" element={<MenuManagementPage />} />

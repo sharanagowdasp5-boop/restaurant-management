@@ -9,8 +9,10 @@ import {
   User, DiningTable, TableSession, Customer, Employee, Restaurant, FoodCategory, FoodItem, Reservation, AuditLog,
 } from '../src/models.js';
 import { MenuItem } from '../src/models/MenuItem.js';
+import { Order } from '../src/models/Order.js';
 import { hashPassword, verifyPassword } from '../src/utils/password.js';
 import { authorize } from '../src/middleware/authorize.js';
+import { requireTableSession } from '../src/middleware/table-session.js';
 import { errorHandler } from '../src/middleware/error-handler.js';
 import { validate } from '../src/middleware/validate.js';
 import { AuthRefreshToken, AuthSession, InvitationToken, PasswordResetToken } from '../src/auth/models.js';
@@ -40,6 +42,46 @@ test('table model rejects invalid capacity and enforces known status values', ()
   assert.ok(invalidCapacity.validateSync().errors.capacity);
   const invalidStatus = new DiningTable({ label: 'T-1', capacity: 4, status: 'closed' });
   assert.ok(invalidStatus.validateSync().errors.status);
+});
+
+test('table QR identities are unique and table sessions store only secret hashes', () => {
+  const firstTable = new DiningTable({ label: 'T-1', capacity: 4 });
+  const secondTable = new DiningTable({ label: 'T-2', capacity: 4 });
+  assert.ok(firstTable.qrCodeId);
+  assert.notEqual(firstTable.qrCodeId, secondTable.qrCodeId);
+  assert.equal(TableSession.schema.path('tokenHash').options.select, false);
+  assert.ok(new Order({ items: [], total: 0 }).validateSync().errors.items);
+});
+
+test('table ordering accepts only an active session bearer token, not a table identifier', async () => {
+  const originalFindOne = TableSession.findOne;
+  const session = { id: 'active-session' };
+  let query;
+  TableSession.findOne = (filter) => {
+    query = filter;
+    return { select: async () => session };
+  };
+  try {
+    let missingTokenError;
+    await requireTableSession({ get: () => undefined }, {}, (error) => { missingTokenError = error; });
+    assert.equal(missingTokenError.statusCode, 401);
+    assert.equal(query, undefined);
+
+    const token = randomBytes(32).toString('base64url');
+    let nextCalled = false;
+    const request = { get: (name) => name === 'x-table-session' ? token : undefined };
+    await requireTableSession(request, {}, (error) => {
+      assert.equal(error, undefined);
+      nextCalled = true;
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(request.tableSession, session);
+    assert.equal(query.tokenHash, createHash('sha256').update(token).digest('hex'));
+    assert.equal(query.status, 'active');
+    assert.ok(query.expiresAt.$gt instanceof Date);
+  } finally {
+    TableSession.findOne = originalFindOne;
+  }
 });
 
 test('MongoDB models include hashed action tokens and separate operational collections', () => {
@@ -204,7 +246,7 @@ test('MongoDB authentication supports direct registration, password links, role 
     customer: Object.fromEntries(['create', 'deleteOne'].map((key) => [key, Customer[key]])),
     employee: Object.fromEntries(['create', 'find', 'findById', 'exists', 'deleteOne'].map((key) => [key, Employee[key]])),
     auditCreate: AuditLog.create,
-    session: Object.fromEntries(['create', 'findOne', 'findOneAndUpdate', 'updateMany', 'deleteMany'].map((key) => [key, AuthSession[key]])),
+    session: Object.fromEntries(['create', 'findOne', 'findOneAndUpdate', 'updateOne', 'updateMany', 'deleteMany'].map((key) => [key, AuthSession[key]])),
     refresh: Object.fromEntries(['create', 'findOne', 'findOneAndUpdate', 'deleteMany'].map((key) => [key, AuthRefreshToken[key]])),
     reset: Object.fromEntries(['create', 'updateMany', 'findOneAndUpdate', 'deleteMany'].map((key) => [key, PasswordResetToken[key]])),
     invitation: Object.fromEntries(['create', 'updateMany', 'findOneAndUpdate', 'deleteMany'].map((key) => [key, InvitationToken[key]])),
@@ -268,7 +310,8 @@ test('MongoDB authentication supports direct registration, password links, role 
   AuditLog.create = async () => ({});
 
   AuthSession.create = async (details) => {
-    const session = { _id: nextId(), ...details, revokedAt: null };
+    const id = nextId();
+    const session = { _id: id, id, ...details, revokedAt: null };
     sessions.set(session.sessionId, session);
     return session;
   };
@@ -276,6 +319,11 @@ test('MongoDB authentication supports direct registration, password links, role 
   AuthSession.findOneAndUpdate = async (filter, update) => {
     const session = [...sessions.values()].find((entry) => matches(entry, filter));
     return session ? applyUpdate(session, update) : null;
+  };
+  AuthSession.updateOne = async (filter, update) => {
+    const session = [...sessions.values()].find((entry) => matches(entry, filter));
+    if (session) applyUpdate(session, update);
+    return { modifiedCount: session ? 1 : 0 };
   };
   AuthSession.updateMany = async (filter, update) => {
     for (const session of sessions.values()) {
@@ -290,7 +338,8 @@ test('MongoDB authentication supports direct registration, password links, role 
     return { acknowledged: true };
   };
   AuthRefreshToken.create = async (details) => {
-    const record = { _id: nextId(), ...details, usedAt: null };
+    const id = nextId();
+    const record = { _id: id, id, ...details, usedAt: null };
     refreshTokens.set(record.tokenHash, record);
     return record;
   };
@@ -344,12 +393,25 @@ test('MongoDB authentication supports direct registration, password links, role 
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
+  const root = await fetch(origin);
+  assert.equal(root.status, 200);
+  assert.deepEqual(await root.json(), {
+    success: true,
+    message: 'Restaurant Backend Running',
+    database: 'Check /api/health',
+  });
+
   const health = await fetch(`${origin}/api/health`, { headers: { origin: 'http://127.0.0.1:5173' } });
   assert.equal(health.status, 503);
   assert.equal(health.headers.get('access-control-allow-origin'), 'http://127.0.0.1:5173');
-  assert.deepEqual(await health.json(), { status: 'unavailable', database: 'disconnected' });
+  assert.deepEqual(await health.json(), {
+    success: false,
+    message: 'Database connection unavailable',
+    database: 'disconnected',
+  });
   assert.equal((await fetch(`${origin}/api/tables`)).status, 401);
   assert.equal((await fetch(`${origin}/api/menu/manage`)).status, 401);
+  assert.equal((await fetch(`${origin}/api/dining/menu`)).status, 401);
 
   assert.equal((await send('/api/auth/register', {})).status, 400);
   assert.equal((await send('/api/auth/register', {
@@ -367,6 +429,11 @@ test('MongoDB authentication supports direct registration, password links, role 
   assert.equal((await send('/api/auth/register', {
     name: 'Test Customer', email: 'role-escalation@example.com', phone: '+14155550111',
     password: 'DineFlowTest2026!', termsAccepted: true, role: 'administrator',
+  })).status, 400);
+  assert.equal((await send('/api/auth/register-owner', {
+    name: 'Restaurant Owner', email: 'role-escalation@example.com', phone: '+14155550111',
+    password: 'DineFlowTest2026!', restaurantName: 'Sage Table',
+    termsAccepted: true, role: 'administrator',
   })).status, 400);
 
   const registration = await send('/api/auth/register', {
@@ -407,6 +474,8 @@ test('MongoDB authentication supports direct registration, password links, role 
   const customerMobileCookie = readCookies(byMobile);
   assert.equal((await (await send('/api/auth/me', undefined, customerCookie, 'GET')).json()).user.role, 'customer');
   assert.equal((await fetch(`${origin}/api/tables`, { headers: { cookie: customerCookie } })).status, 403);
+  assert.equal((await send('/api/orders', { items: [] }, customerCookie)).status, 403);
+  assert.equal((await fetch(`${origin}/api/dining/menu`, { headers: { cookie: customerCookie } })).status, 401);
 
   const resetRequest = await send('/api/auth/forgot-password', { email: customer.email });
   assert.equal(resetRequest.status, 200);
@@ -514,13 +583,17 @@ test('MongoDB authentication supports direct registration, password links, role 
     sub: 'google-subject-new', email: 'google-new@example.com',
     email_verified: true, name: 'Google Customer',
   });
-  const googleLogin = await send('/api/auth/google', { credential: 'google-new-credential-1234567890' });
+  assert.equal((await send('/api/auth/google', { credential: 'google-new-credential-1234567890' })).status, 400);
+  const googleLogin = await send('/api/auth/google', {
+    credential: 'google-new-credential-1234567890',
+    termsAccepted: true,
+  });
   assert.equal(googleLogin.status, 200);
   assert.equal((await googleLogin.json()).user.role, 'customer');
-  assert.equal([...mongoUsers.values()].find((user) => user.email === 'google-new@example.com').status, 'active');
+  const googleUser = [...mongoUsers.values()].find((user) => user.email === 'google-new@example.com');
+  assert.equal(googleUser.status, 'active');
+  assert.ok(googleUser.termsAcceptedAt instanceof Date);
 
-  assert.equal((await send('/api/auth/verify-otp', {})).status, 404);
-  assert.equal((await send('/api/auth/phone-otp/login', {})).status, 404);
 });
 
 test('missing email provider configuration returns a clear service-unavailable response', async () => {
@@ -542,4 +615,9 @@ test('missing email provider configuration returns a clear service-unavailable r
       return true;
     });
   } finally {
-    for
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

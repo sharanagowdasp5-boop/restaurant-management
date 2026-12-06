@@ -18,6 +18,10 @@ const router = Router();
 const id = z.string().regex(/^[a-f\d]{24}$/i);
 const empty = z.object({});
 const requestSchema = (body = empty, params = empty, query = empty) => z.object({ body, params, query });
+const choice = z.object({
+  name: z.string().trim().min(1).max(60),
+  price: z.coerce.number().finite().min(0).max(100000),
+});
 const itemFields = {
   category: id,
   name: z.string().trim().min(1).max(120),
@@ -28,6 +32,13 @@ const itemFields = {
   dietaryType: z.enum(['vegetarian', 'vegan', 'non_vegetarian']),
   spiceLevel: z.coerce.number().int().min(0).max(5).optional(),
   preparationMinutes: z.coerce.number().int().min(0).max(600).optional(),
+  portionSize: z.string().trim().max(80).optional(),
+  station: z.enum(['main_kitchen', 'indian_kitchen', 'chinese_kitchen', 'bakery', 'beverages', 'dessert']).optional(),
+  variants: z.array(z.object({
+    name: z.string().trim().min(1).max(60),
+    priceDelta: z.coerce.number().finite().min(0).max(100000),
+  })).max(20).optional(),
+  addOns: z.array(choice).max(30).optional(),
   imageUrl: z.union([
     z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value), 'Image URL must use HTTP or HTTPS'),
     z.literal(''),
@@ -103,6 +114,10 @@ router.patch(
     dietaryType: itemFields.dietaryType.optional(),
     spiceLevel: itemFields.spiceLevel,
     preparationMinutes: itemFields.preparationMinutes,
+    portionSize: itemFields.portionSize,
+    station: itemFields.station,
+    variants: itemFields.variants,
+    addOns: itemFields.addOns,
     imageUrl: itemFields.imageUrl,
     available: itemFields.available,
   }).refine((body) => Object.keys(body).length > 0, 'At least one field is required'), z.object({ id }))),
