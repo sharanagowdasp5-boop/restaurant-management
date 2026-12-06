@@ -1,0 +1,58 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import pinoHttp from 'pino-http';
+import { rateLimit } from 'express-rate-limit';
+import { config } from './config.js';
+import mongoose from 'mongoose';
+import authRoutes from './routes/auth.routes.js';
+import menuRoutes from './routes/menu.routes.js';
+import orderRoutes from './routes/order.routes.js';
+import userRoutes from './routes/users.js';
+import employeeRoutes from './routes/employees.js';
+import restaurantRoutes from './routes/restaurant.js';
+import tableRoutes from './routes/tables.js';
+import { errorHandler, notFound } from './middleware/error-handler.js';
+
+export const app = express();
+
+app.disable('x-powered-by');
+app.use(pinoHttp({
+  enabled: config.nodeEnv !== 'test',
+  redact: ['req.headers.cookie', 'res.headers["set-cookie"]'],
+}));
+app.use(helmet());
+app.use(cors({ origin: config.clientOrigin, credentials: true }));
+app.use(express.json({ limit: '100kb' }));
+app.use(cookieParser());
+app.use((req, res, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('origin') && req.get('origin') !== config.clientOrigin) {
+    return res.status(403).json({ error: 'Request origin is not allowed' });
+  }
+  return next();
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
+
+app.get('/api/health', (_req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  res.status(connected ? 200 : 503).json({
+    status: connected ? 'ok' : 'unavailable',
+    database: connected ? 'connected' : 'disconnected',
+  });
+});
+app.use('/api/auth', authLimiter, authRoutes);
+app.use('/api/menu', menuRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/employees', employeeRoutes);
+app.use('/api/restaurant', restaurantRoutes);
+app.use('/api/tables', tableRoutes);
+app.use(notFound);
+app.use(errorHandler);
