@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, Clock3, Minus, Plus, ShoppingBag, Trash2, UserRound } from 'lucide-react';
 import { z } from 'zod';
 import { useAuth } from '../../context/AuthContext';
+import { api, getErrorMessage } from '../../lib/api';
 import { useCart } from '../../context/CartContext';
 import { useToast } from '../../components/Toast';
 import { Button } from '../../components/common/Button';
@@ -21,9 +22,54 @@ const checkoutSchema = z.object({
   note: z.string().max(300),
 });
 
+function useCustomerOrders(poll = false) {
+  const { user } = useAuth();
+  const [result, setResult] = useState({ orders: [], loading: true, error: '' });
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (user?.isDemo) {
+        setResult({ orders: listMockRecords('orders'), loading: false, error: '' });
+        return;
+      }
+
+      try {
+        const { data } = await api.get('/orders');
+        if (active) setResult({ orders: data.orders, loading: false, error: '' });
+      } catch (error) {
+        if (active) setResult({ orders: [], loading: false, error: getErrorMessage(error) });
+      }
+    };
+
+    void load();
+    const timer = poll && user && !user.isDemo ? window.setInterval(load, 8000) : undefined;
+    return () => {
+      active = false;
+      if (timer) window.clearInterval(timer);
+    };
+  }, [poll, user?.id, user?.isDemo]);
+
+  return result;
+}
+
+function displayOrder(order) {
+  const date = order.createdAt ? new Date(order.createdAt) : null;
+  return {
+    ...order,
+    id: order.orderNumber || order._id,
+    guest: order.customer?.name || 'Your order',
+    table: order.table?.label || 'Table order',
+    placed: date && !Number.isNaN(date.getTime())
+      ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : 'Today',
+    total: `${order.currency || 'USD'} ${Number(order.total || 0).toFixed(2)}`,
+  };
+}
+
 export function CustomerOverviewPage() {
   const { user } = useAuth();
-  const orders = listMockRecords('orders');
+  const { orders } = useCustomerOrders();
   const favorites = listMockRecords('favorites');
   const chartData = [
     { label: 'Oct', value: 3 }, { label: 'Nov', value: 5 }, { label: 'Dec', value: 2 },
@@ -108,13 +154,41 @@ export function OrderConfirmationPage() {
 
 export function CustomerTrackingPage() {
   const [params] = useSearchParams();
-  const orders = listMockRecords('orders');
-  const order = useMemo(() => orders.find((entry) => entry.id === params.get('id')) || orders[0], [orders, params]);
-  const steps = ['received (demo)', 'preparing', 'ready', 'served'];
-  const currentStep = Math.max(0, steps.indexOf(order?.status));
-  if (!order) return <section className="ui-customer-page"><EmptyState title="No orders to track" description="Place a demo order and updates will appear here." action={<Link to="/customer/menu">Browse menu</Link>} /></section>;
-  return <section className="ui-customer-page"><div className="ui-page-heading"><div><span className="eyebrow">ORDER PROGRESS</span><h1>Tracking {order.id}</h1><p>Demo progress only. Live kitchen updates require a connected backend.</p></div><span className="ui-status ui-status-demo">DEMO</span></div>
-    <div className="ui-panel ui-tracking-panel"><div className="ui-tracking-summary"><span><Clock3 size={17} /> Placed {order.placed || 'today'}</span><strong>{order.total}</strong></div><ol className="ui-tracking-steps">{steps.map((step, index) => <li className={index <= currentStep ? 'complete' : ''} key={step}><span>{index < currentStep ? <Check size={14} /> : index + 1}</span><strong>{step.replace(' (demo)', '')}</strong></li>)}</ol><p>Sample order data is stored in memory during this browser session.</p></div>
+  const { user } = useAuth();
+  const { orders, loading, error } = useCustomerOrders(true);
+  const orderId = params.get('id');
+  const order = useMemo(() => {
+    const found = orders.find((entry) => entry.id === orderId || entry._id === orderId)
+      || (!orderId ? orders[0] : null);
+    return found && !user?.isDemo ? displayOrder(found) : found;
+  }, [orderId, orders, user?.isDemo]);
+  const steps = ['pending', 'preparing', 'ready', 'served'];
+  const completedStatuses = ['approved', 'confirmed'];
+  const currentStep = order
+    ? Math.max(0, steps.indexOf(order.status), completedStatuses.includes(order.status) ? 0 : -1)
+    : 0;
+
+  if (loading) return <section className="ui-customer-page"><p role="status">Loading your order status…</p></section>;
+  if (error) return <section className="ui-customer-page"><EmptyState title="Order status unavailable" description={error} action={<Link to="/customer/orders">View order history</Link>} /></section>;
+  if (!order) return <section className="ui-customer-page"><EmptyState
+    title={user?.isDemo ? 'No sample order found' : 'No live order found'}
+    description={user?.isDemo
+      ? 'Place a sample checkout order to preview its progress.'
+      : orderId?.startsWith('DEMO-')
+        ? 'This is a sample order ID and is not stored by the backend. Live orders are created by ordering from an active table QR code.'
+        : 'This account has no matching order. Orders placed through a table QR session are tracked on the ordering page for that session.'}
+    action={<Link to="/customer/orders">View order history</Link>}
+  /></section>;
+
+  const isDemo = Boolean(user?.isDemo);
+  const statusLabel = order.status.replaceAll('_', ' ');
+  const terminalStatus = ['cancelled', 'rejected', 'completed', 'refund_pending', 'refunded'].includes(order.status);
+  return <section className="ui-customer-page"><div className="ui-page-heading"><div><span className="eyebrow">ORDER PROGRESS</span><h1>Tracking {order.id}</h1><p>{isDemo ? 'Sample progress only; this order is not sent to the restaurant.' : 'Live status from your restaurant order.'}</p></div><span className={`ui-status ${isDemo ? 'ui-status-demo' : `ui-status-${order.status}`}`}>{isDemo ? 'DEMO' : statusLabel}</span></div>
+    <div className="ui-panel ui-tracking-panel"><div className="ui-tracking-summary"><span><Clock3 size={17} /> Placed {order.placed || 'today'}</span><strong>{order.total}</strong></div>
+      {terminalStatus
+        ? <p role="status">This order is {statusLabel}.</p>
+        : <ol className="ui-tracking-steps">{steps.map((step, index) => <li className={index <= currentStep ? 'complete' : ''} key={step}><span>{index < currentStep ? <Check size={14} /> : index + 1}</span><strong>{step}</strong></li>)}</ol>}
+      <p>{isDemo ? 'Sample order data is stored in memory during this browser session.' : 'Order status refreshes automatically every few seconds.'}</p></div>
   </section>;
 }
 
@@ -133,10 +207,15 @@ export function CustomerProfilePage() {
 }
 
 export function CustomerOrderHistoryPage() {
-  const orders = listMockRecords('orders');
+  const { user } = useAuth();
+  const { orders, loading, error } = useCustomerOrders();
   const navigate = useNavigate();
-  return <section className="ui-customer-page"><div className="ui-page-heading"><div><span className="eyebrow">YOUR VISITS</span><h1>Order history</h1><p>Sample orders in this demo session.</p></div></div>
-    {orders.length ? <div className="ui-order-grid">{orders.map((order) => <OrderCard order={order} key={order.id} onOpen={() => navigate(`/customer/tracking?id=${encodeURIComponent(order.id)}`)} />)}</div> : <EmptyState title="No orders yet" description="Your order history will appear here." action={<Link to="/customer/menu">Browse menu</Link>} />}
+  const visibleOrders = user?.isDemo ? orders : orders.map(displayOrder);
+  return <section className="ui-customer-page"><div className="ui-page-heading"><div><span className="eyebrow">YOUR VISITS</span><h1>Order history</h1><p>{user?.isDemo ? 'Sample orders in this demo session.' : 'Orders placed from your active table sessions.'}</p></div></div>
+    {loading ? <p role="status">Loading your order history…</p>
+      : error ? <EmptyState title="Order history unavailable" description={error} />
+        : visibleOrders.length ? <div className="ui-order-grid">{visibleOrders.map((order) => <OrderCard order={order} key={order.id} onOpen={() => navigate(`/customer/tracking?id=${encodeURIComponent(order._id || order.id)}`)} />)}</div>
+          : <EmptyState title="No orders yet" description={user?.isDemo ? 'Your sample orders will appear here.' : 'This account has no linked orders. Table QR orders are tracked on the ordering page for that table session.'} action={<Link to={user?.isDemo ? '/customer/menu' : '/menu'}>Browse menu</Link>} />}
   </section>;
 }
 

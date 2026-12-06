@@ -91,7 +91,7 @@ The root `render.yaml` configures the backend service with `backend` as its root
 
 For an existing manually configured Render service, use those same root-directory, build, start, and health-check values in **Settings → Build & Deploy**. Set the required environment variables in Render's environment settings. The root URL `/` returns API status, while `/api/health` reports whether the MongoDB connection is available.
 
-The production frontend build uses `frontend/.env.production` to target the deployed API and Socket.IO endpoint. Set `CLIENT_ORIGIN` to the frontend's exact HTTPS origin. Authentication cookies are `SameSite=Strict`; deploy the frontend and API on the same site so browsers send the secure cookies. If they must use different sites, a deliberate cookie/CSRF configuration change is required.
+For a production frontend build, set `VITE_API_BASE_URL=https://restaurantbackendfinal.onrender.com/api` and `VITE_SOCKET_URL=https://restaurantbackendfinal.onrender.com` in the frontend host's environment settings (or `frontend/.env.production`). Set backend `CLIENT_ORIGIN` to the frontend's exact HTTPS origin in the deployed backend environment. For Render Static Sites, add a **Rewrite** rule from `/*` to `/index.html` so React Router routes work on direct visits and refreshes. Authentication cookies are `SameSite=Strict`; deploy the frontend and API on the same site so browsers send the secure cookies. If they must use different sites, a deliberate cookie/CSRF configuration change is required.
 
 ## Authentication API
 
