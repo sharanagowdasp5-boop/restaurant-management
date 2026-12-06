@@ -43,7 +43,7 @@ Configure `backend\.env`:
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE` | Email provider settings for password resets and invitations |
 | `MAIL_FROM` | Verified sender address for outgoing action-link email |
 
-Set the same Google client ID in `frontend\.env` as `VITE_GOOGLE_CLIENT_ID`. `VITE_API_URL` and `VITE_SOCKET_URL` can be left as shown for local development. The Vite development server proxies API and Socket.IO requests to `http://localhost:5000`.
+Set the same Google client ID in `frontend\.env` as `VITE_GOOGLE_CLIENT_ID`. `VITE_API_BASE_URL` and `VITE_SOCKET_URL` can be left as shown for local development. The Vite development server proxies API and Socket.IO requests to `http://localhost:5000`.
 
 Use your Atlas **database user** credentials in `MONGODB_URI`, percent-encode reserved characters in its password, and restrict Atlas Network Access to the required client IPs. Keep both `.env` files private; do not put real passwords, tokens, or provider credentials in source control or chat.
 
@@ -71,13 +71,23 @@ npm run build
 npm test
 ```
 
-The frontend runs at `http://localhost:5173` or `http://127.0.0.1:5173`, the API at `http://localhost:5000`, and the health endpoint at `http://localhost:5000/api/health`. Backend tests use provider and database-model mocks; they do not require live database or provider credentials. A live health check requires MongoDB to be connected.
+The frontend runs at `http://localhost:5173` or `http://127.0.0.1:5173`, the API at `http://localhost:5000`, and the health endpoint at `http://localhost:5000/api/health`. The frontend API proxy targets `127.0.0.1:5000`; the backend must finish connecting to MongoDB before it starts listening. Backend tests use provider and database-model mocks; they do not require live database or provider credentials. A live health check requires MongoDB to be connected.
 
-When opening the frontend from another device or a LAN address, add that exact origin (including scheme and port) to the comma-separated `CLIENT_ORIGIN` value. Avoid wildcard origins.
+In development, the API allows the local Vite/preview ports and localhost ports 3000, 5173–5175. For a LAN address or production deployment, add the exact frontend origin (including scheme and port) to `CLIENT_ORIGIN`; production startup requires this setting. Avoid wildcard origins. Vite uses port 5173 strictly so it cannot silently move to an origin that is not configured.
+
+### Frontend preview and routes
+
+The frontend `.env.example` defaults to API mode (`VITE_USE_MOCKS=false`). Copy it to `frontend\.env` to connect through the Vite proxy. To use the development-only mock preview instead, set `VITE_USE_MOCKS=true` and open `/demo`; mock sign-in does not call authentication endpoints or create backend records. Mock mode is only enabled during Vite development.
+
+Public pages include `/`, `/about`, `/menu`, `/offers`, `/contact`, `/food/:itemId`, `/login`, `/register`, `/forgot-password`, `/verify-otp`, `/reset-password`, and `/staff-invite`. Customer pages are under `/customer` (menu, cart, checkout, tracking, order history, reservations, favorites, rewards, profile, support, and settings). Staff pages are under `/workspace`, with role-protected manager, waiter, kitchen, cashier, and administrator screens. `/unauthorized`, `/not-found`, and `/server-error` are the custom error pages.
+
+The frontend API client uses `VITE_API_BASE_URL` (and still accepts `VITE_API_URL` for compatibility). API service modules are in `frontend/src/services`; mock repository and menu services are separate from the live API client. Checkout and payment views are previews only: they do not accept card details or report a successful payment.
+
+To run and validate only the frontend, use `npm run dev --prefix frontend`, `npm run build --prefix frontend`, and `npm test --prefix frontend`.
 
 ### Deploy the API on Render
 
-The root `render.yaml` configures the backend service with `backend` as its root directory, `npm ci` as the build command, `npm start` as the start command, and `/api/health` as its health check. Supply `MONGODB_URI` and the exact deployed frontend origin in `CLIENT_ORIGIN`; Render generates `JWT_SECRET`. Do not add a separate MongoDB service if using the existing MongoDB deployment.
+The root `render.yaml` configures the backend service with `backend` as its root directory, `npm ci` as the build command, `npm start` as the start command, and `/api/health` as its health check. Supply `MONGODB_URI` and the exact deployed frontend origin in `CLIENT_ORIGIN`; Render generates `JWT_SECRET`. The API refuses to start in production without a valid frontend origin rather than silently allowing only localhost. Do not add a separate MongoDB service if using the existing MongoDB deployment.
 
 For an existing manually configured Render service, use those same root-directory, build, start, and health-check values in **Settings → Build & Deploy**. Set the required environment variables in Render's environment settings. The root URL `/` returns API status, while `/api/health` reports whether the MongoDB connection is available.
 

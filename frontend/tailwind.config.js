@@ -4,14 +4,28 @@ export default {
   theme: {
     extend: {
       colors: {
-        forest: '#173d30',
-        leaf: '#397456',
-        citrus: '#e9a546',
-        paper: '#f7f8f4',
+        primary: '#480C0E',
+        'dark-red': '#1E1310',
+        secondary: '#A5BCD3',
+        'light-green': '#F2E6C1',
+        'warm-cream': '#F2E6C1',
+        background: '#FBF9F4',
+        coral: '#A5BCD3',
+        surface: '#FFFFFF',
+        text: '#442C23',
+        muted: '#6F5C53',
+        border: '#E9DFD4',
+        forest: '#442C23',
+        leaf: '#480C0E',
+        cerulean: '#A5BCD3',
+        potting: '#442C23',
+        java: '#1E1310',
+        citrus: '#d29a4f',
+        paper: '#FBF9F4',
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['Georgia', 'serif'],
+        display: ['Playfair Display', 'Georgia', 'serif'],
       },
       boxShadow: {
         soft: '0 20px 70px -32px rgba(27, 55, 42, .20)',

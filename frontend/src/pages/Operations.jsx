@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bell, Check, ChefHat, Clock3, QrCode, RefreshCw, Utensils } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useToast } from '../components/Toast';
+import { ConfirmationDialog } from '../components/modals/ConfirmationDialog';
+import { Modal } from '../components/modals/Modal';
+import { Button } from '../components/common/Button';
+import { Input } from '../components/forms/Controls';
 import { useAuth } from '../context/AuthContext';
 import { api, getErrorMessage } from '../lib/api';
 
@@ -41,6 +45,9 @@ export function WaiterDashboard() {
   const [sessionQr, setSessionQr] = useState({});
   const [error, setError] = useState('');
   const [busyAction, setBusyAction] = useState('');
+  const [discountOrder, setDiscountOrder] = useState(null);
+  const [discountValue, setDiscountValue] = useState('0');
+  const [confirmation, setConfirmation] = useState(null);
   const { notify } = useToast();
   const { user } = useAuth();
   const load = useCallback(async () => {
@@ -80,24 +87,29 @@ export function WaiterDashboard() {
       setBusyAction('');
     }
   };
-  const applyDiscount = async (order) => {
-    const entered = window.prompt(`Discount amount in ${order.currency || 'USD'} (subtotal ${Number(order.subtotal).toFixed(2)}):`, '0');
-    if (entered === null) return;
-    const amount = Number(entered);
+  const applyDiscount = async (event) => {
+    event.preventDefault();
+    const amount = Number(discountValue);
     if (!Number.isFinite(amount) || amount < 0) {
       notify('Enter a valid discount amount.', 'error');
       return;
     }
     try {
-      await api.patch(`/orders/${order._id}/discount`, { amount });
+      await api.patch(`/orders/${discountOrder._id}/discount`, { amount });
+      setDiscountOrder(null);
       notify('Order discount applied.');
       await load();
     } catch (requestError) {
       notify(getErrorMessage(requestError), 'error');
     }
   };
-  const startSession = async (table) => {
-    if (table.activeSession && !window.confirm('Rotating this QR will invalidate the previously displayed code. Continue?')) return;
+  const requestSettlement = (table) => setConfirmation({
+    title: `Settle table ${table.label}?`,
+    description: 'This will close the active table session and move the table to cleaning.',
+    confirmLabel: 'Settle table',
+    action: () => settleTable(table),
+  });
+  const createSession = async (table) => {
     try {
       const { data } = await api.post(`/tables/${table._id}/session`, { expiresInMinutes: 360 });
       setSessionQr((current) => ({ ...current, [table._id]: { url: data.orderingUrl, expiresAt: data.session.expiresAt } }));
@@ -107,8 +119,19 @@ export function WaiterDashboard() {
       notify(getErrorMessage(requestError), 'error');
     }
   };
+  const startSession = (table) => {
+    if (table.activeSession) {
+      setConfirmation({
+        title: 'Rotate this table QR?',
+        description: 'The current ordering code will stop working when the new code is created.',
+        confirmLabel: 'Rotate QR',
+        action: () => createSession(table),
+      });
+      return;
+    }
+    return createSession(table);
+  };
   const settleTable = async (table) => {
-    if (!window.confirm(`Confirm payment is settled for table ${table.label}?`)) return;
     try {
       await api.post(`/tables/${table._id}/settle`);
       setSessionQr((current) => {
@@ -144,7 +167,7 @@ export function WaiterDashboard() {
         <span className="assigned-table-meta">{table.capacity} seats · {table.location || 'Dining room'}</span>
         <div className="operation-actions">
           {table.status === 'cleaning' ? user.role === 'cashier' ? <span className="assigned-table-meta">Waiting for cleaning confirmation</span> : <button className="button button-dark button-small" onClick={() => confirmClean(table)}><Check size={14} /> Confirm clean</button>
-            : user.role === 'cashier' ? table.activeSession ? <button className="button button-dark button-small" onClick={() => settleTable(table)}>Settle</button> : <span className="assigned-table-meta">No active session</span>
+            : user.role === 'cashier' ? table.activeSession ? <button className="button button-dark button-small" onClick={() => requestSettlement(table)}>Settle</button> : <span className="assigned-table-meta">No active session</span>
               : <button className="button button-light button-small" onClick={() => startSession(table)}><QrCode size={14} /> {table.activeSession ? 'Rotate QR' : 'Start session'}</button>}
         </div>
         {sessionQr[table._id] && <div className="assigned-table-qr"><QRCodeSVG value={sessionQr[table._id].url} size={150} level="M" includeMargin /><span>Show guests at this table · expires {new Date(sessionQr[table._id].expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>}
@@ -158,7 +181,7 @@ export function WaiterDashboard() {
           <div className="operation-order-lines">{order.items.map((item, index) => <div key={`${item.name}-${index}`}><strong>{item.quantity} × {item.name}</strong>{item.customizations?.length > 0 && <span>{item.customizations.join(' · ')}</span>}{item.allergens?.length > 0 && <small className="kitchen-allergen-warning">Allergy warning: {item.allergens.join(', ')}</small>}{item.specialInstructions && <small>Note: {item.specialInstructions}</small>}</div>)}</div>
           {order.specialInstructions && <p className="operation-note">Order note: {order.specialInstructions}</p>}
           <div className="operation-card-foot"><strong>{order.currency || 'USD'} {Number(order.total).toFixed(2)}{order.discountAmount > 0 && <small className="discount-caption"> · includes {order.currency || 'USD'} {Number(order.discountAmount).toFixed(2)} discount</small>}</strong><div className="operation-actions">
-            {['administrator', 'owner', 'manager', 'cashier'].includes(user.role) && <button type="button" className="text-button" disabled={busyAction === order._id} onClick={() => applyDiscount(order)}>Discount</button>}
+            {['administrator', 'owner', 'manager', 'cashier'].includes(user.role) && <button type="button" className="text-button" disabled={busyAction === order._id} onClick={() => { setDiscountValue('0'); setDiscountOrder(order); }}>Discount</button>}
             {['administrator', 'owner', 'manager', 'waiter'].includes(user.role) && order.status === 'pending' && <><button type="button" className="button button-dark button-small" disabled={busyAction === order._id} onClick={() => updateOrder(order._id, 'approved')}><Check size={14} /> Approve</button><button type="button" className="text-button text-danger" disabled={busyAction === order._id} onClick={() => updateOrder(order._id, 'rejected')}>Reject</button></>}
             {['administrator', 'owner', 'manager', 'waiter'].includes(user.role) && order.status === 'approved' && <button type="button" className="button button-dark button-small" disabled={busyAction === order._id} onClick={() => updateOrder(order._id, 'preparing')}>Send to kitchen</button>}
             {order.status === 'ready' && <button type="button" className="button button-dark button-small" disabled={busyAction === order._id} onClick={() => updateOrder(order._id, 'served')}>Mark served</button>}
@@ -173,6 +196,16 @@ export function WaiterDashboard() {
         </article>)}</div> : <div className="operations-empty"><Check size={22} /><strong>All caught up</strong><span>New guest requests will appear here.</span></div>}
       </section>
     </div>
+    <Modal open={Boolean(discountOrder)} onClose={() => setDiscountOrder(null)} title="Apply an order discount" description={discountOrder ? `Subtotal ${discountOrder.currency || 'USD'} ${Number(discountOrder.subtotal).toFixed(2)}. The server remains the source of truth.` : undefined} footer={<><Button type="button" variant="subtle" onClick={() => setDiscountOrder(null)}>Cancel</Button><Button type="submit" form="discount-form">Apply discount</Button></>}>
+      <form id="discount-form" onSubmit={applyDiscount}>
+        <Input label={`Discount amount (${discountOrder?.currency || 'USD'})`} name="discountAmount" type="number" min="0" step="0.01" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} required />
+      </form>
+    </Modal>
+    <ConfirmationDialog open={Boolean(confirmation)} title={confirmation?.title} description={confirmation?.description} confirmLabel={confirmation?.confirmLabel} onCancel={() => setConfirmation(null)} onConfirm={async () => {
+      const action = confirmation?.action;
+      setConfirmation(null);
+      await action?.();
+    }} />
   </section>;
 }
 

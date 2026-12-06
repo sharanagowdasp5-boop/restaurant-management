@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useNavigate } from 'react-router-dom';
-import { BadgeCheck, BookOpen, Building2, ChefHat, Check, CircleUserRound, Clock3, DoorOpen, LayoutDashboard, LogOut, Pencil, Plus, QrCode, Receipt, Settings2, ShieldCheck, Table2, Trash2, UserPlus, Users, Utensils, X } from 'lucide-react';
+import { ArrowRight, BadgeCheck, BookOpen, Building2, ChefHat, Check, CircleUserRound, Clock3, DoorOpen, LayoutDashboard, LogOut, Pencil, Plus, QrCode, Receipt, Settings2, ShieldCheck, Table2, Trash2, UserPlus, Users, Utensils, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { api, getErrorMessage } from '../lib/api';
+import { getScreensForRole } from '../constants/workspaceModules';
+import { mockData } from '../constants/mockData';
+import { ChartCard } from '../components/cards/ChartCard';
+import { OrderCard } from '../components/cards/OrderCard';
+import { StatCard } from '../components/cards/StatCard';
+import { ConfirmationDialog } from '../components/modals/ConfirmationDialog';
 
 const staffRoles = ['manager', 'waiter', 'chef', 'cashier'];
 const roleLabel = (role) => !role ? 'Unknown role' : role === 'administrator' ? 'System administrator' : role === 'owner' ? 'Restaurant owner' : role[0].toUpperCase() + role.slice(1);
@@ -72,6 +78,16 @@ export function WorkspaceLayout() {
 export function WorkspaceOverview() {
   const { user } = useAuth();
   const isManager = ['administrator', 'owner', 'manager'].includes(user.role);
+  if (user.isDemo) {
+    const orders = mockData.orders;
+    const screens = getScreensForRole(user.role).slice(0, 4);
+    return <section className="ui-demo-overview">
+      <div className="ui-page-heading"><div><span className="eyebrow">YOUR RESTAURANT, IN FLOW · DEMO</span><h1>Good day, {user.name?.split(' ')[1] || 'team'}.</h1><p>Explore role-specific screens using local sample data. No backend records are changed.</p></div></div>
+      <div className="ui-stat-grid"><StatCard label="Open orders" value={orders.filter((order) => !['served', 'completed'].includes(order.status)).length} change="Sample service queue" icon={Utensils} /><StatCard label="Reservations" value={mockData.reservations.length} change="Sample bookings" icon={Clock3} tone="warm" /><StatCard label="Team on shift" value={mockData.staff.length} change="Sample directory" icon={Users} tone="soft" /></div>
+      <div className="ui-customer-overview-grid"><ChartCard title="Service activity" description="Sample order activity by day." data={[{ label: 'Mon', value: 12 }, { label: 'Tue', value: 18 }, { label: 'Wed', value: 16 }, { label: 'Thu', value: 24 }, { label: 'Fri', value: 31 }, { label: 'Sat', value: 38 }, { label: 'Sun', value: 27 }]} /><section className="ui-panel"><header className="ui-panel-heading"><div><h2>Recent orders</h2><p>Demo data only</p></div><Link className="ui-text-action" to="/workspace/service">Open service <ArrowRight size={14} /></Link></header><div className="ui-order-list">{orders.slice(0, 3).map((order) => <OrderCard key={order.id} order={order} />)}</div></section></div>
+      <section className="ui-panel ui-demo-shortcuts"><header className="ui-panel-heading"><div><h2>Your role tools</h2><p>Open a working demo screen for your role.</p></div></header><div className="ui-shortcut-grid">{screens.map((screen) => <Link key={screen.key} to={`/workspace/${screen.path}`}><span>{screen.group}</span><strong>{screen.label}</strong><ArrowRight size={16} /></Link>)}</div></section>
+    </section>;
+  }
   return <section>
     <div className="page-heading"><div><span className="eyebrow">YOUR RESTAURANT, IN FLOW</span><h1>Good day, {user.name?.split(' ')[0]}.</h1><p>Your DineFlow foundation is ready. Here’s where you can get started.</p></div><span className="heading-stamp"><Utensils size={19} /> SINGLE RESTAURANT WORKSPACE</span></div>
     {isManager ? <div className="feature-grid">
@@ -208,6 +224,7 @@ export function TablesPage() {
   const [saving, setSaving] = useState(false);
   const [editingTable, setEditingTable] = useState(null);
   const [sessionQr, setSessionQr] = useState(null);
+  const [confirmation, setConfirmation] = useState(null);
   const load = () => Promise.all([api.get('/tables'), api.get('/employees')])
     .then(([tableResponse, employeeResponse]) => {
       setTables(tableResponse.data.tables);
@@ -259,8 +276,7 @@ export function TablesPage() {
     }
   };
 
-  const startSession = async (table) => {
-    if (table.activeSession && !window.confirm('Rotating the QR invalidates the previously displayed ordering code. Continue?')) return;
+  const createSession = async (table) => {
     try {
       const { data } = await api.post(`/tables/${table._id}/session`, { expiresInMinutes: 360 });
       setSessionQr({ tableId: table._id, url: data.orderingUrl, expiresAt: data.session.expiresAt });
@@ -271,8 +287,20 @@ export function TablesPage() {
     }
   };
 
+  const startSession = (table) => {
+    if (table.activeSession) {
+      setConfirmation({
+        title: 'Rotate this table QR?',
+        description: 'The current ordering code will stop working when the new code is created.',
+        confirmLabel: 'Rotate QR',
+        action: () => createSession(table),
+      });
+      return;
+    }
+    return createSession(table);
+  };
+
   const settleTable = async (table) => {
-    if (!window.confirm(`Confirm the bill is settled for table ${table.label}? The session QR will stop working and the table will move to cleaning.`)) return;
     try {
       await api.post(`/tables/${table._id}/settle`);
       setSessionQr((current) => current?.tableId === table._id ? null : current);
@@ -282,6 +310,12 @@ export function TablesPage() {
       notify(getErrorMessage(requestError), 'error');
     }
   };
+  const requestSettlement = (table) => setConfirmation({
+    title: `Settle table ${table.label}?`,
+    description: 'This will close the active session and move the table to cleaning.',
+    confirmLabel: 'Settle table',
+    action: () => settleTable(table),
+  });
 
   const confirmClean = async (table) => {
     try {
@@ -294,7 +328,6 @@ export function TablesPage() {
   };
 
   const deleteTable = async (table) => {
-    if (!window.confirm(`Delete table ${table.label}? This cannot be undone.`)) return;
     try {
       await api.delete(`/tables/${table._id}`);
       notify(`Table ${table.label} deleted.`);
@@ -303,6 +336,12 @@ export function TablesPage() {
       notify(getErrorMessage(requestError), 'error');
     }
   };
+  const requestDeleteTable = (table) => setConfirmation({
+    title: `Delete ${table.label}?`,
+    description: 'This sample action cannot be undone.',
+    confirmLabel: 'Delete table',
+    action: () => deleteTable(table),
+  });
 
   return <section><div className="page-heading"><div><span className="eyebrow">DINING ROOM SETUP</span><h1>Tables</h1><p>Set up your dining area and keep table status in sync.</p></div><span className="heading-stamp"><Table2 size={18} /> FLOOR PLAN FOUNDATION</span></div>
     <form className="panel table-add-panel" onSubmit={saveTable} key={editingTable?._id || 'new-table'}>
@@ -312,18 +351,23 @@ export function TablesPage() {
     </form>
     <div className="table-card-grid">
       {busy ? <LoadingPage /> : tables.length === 0 ? <div className="panel empty-state"><Table2 size={24} /><strong>Your dining room is ready to take shape</strong><span>Add your first table to get started.</span></div> : tables.map((table) => <article className="table-card" key={table._id}>
-        <div className="table-card-top"><span className={`status-dot status-dot-${table.status}`} /><span className={`status-pill status-${table.status}`}>{table.status.replace('_', ' ')}</span><div className="table-card-actions"><button className="icon-button" title={`Edit ${table.label}`} aria-label={`Edit ${table.label}`} onClick={() => { setEditingTable(table); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Pencil size={14} /></button><button className="icon-button icon-danger" title={`Delete ${table.label}`} aria-label={`Delete ${table.label}`} onClick={() => deleteTable(table)}><Trash2 size={14} /></button></div></div>
+        <div className="table-card-top"><span className={`status-dot status-dot-${table.status}`} /><span className={`status-pill status-${table.status}`}>{table.status.replace('_', ' ')}</span><div className="table-card-actions"><button className="icon-button" title={`Edit ${table.label}`} aria-label={`Edit ${table.label}`} onClick={() => { setEditingTable(table); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Pencil size={14} /></button><button className="icon-button icon-danger" title={`Delete ${table.label}`} aria-label={`Delete ${table.label}`} onClick={() => requestDeleteTable(table)}><Trash2 size={14} /></button></div></div>
         <span className="table-number">{table.label}</span><div className="table-card-meta"><span>{table.capacity} seats</span><span>{table.location || 'Dining room'}</span></div>
         <label className="form-field table-status-select"><span>Table status</span><select value={table.status} onChange={(event) => updateStatus(table, event.target.value)}><option value={table.status}>{table.status.replace('_', ' ')}</option>{['reserved', 'out_of_service', 'maintenance'].filter((status) => status !== table.status).map((status) => <option value={status} key={status}>{status.replace('_', ' ')}</option>)}</select></label>
         <label className="form-field table-status-select"><span>Assigned waiter</span><select value={table.assignedWaiter?._id || table.assignedWaiter || ''} onChange={(event) => assignWaiter(table, event.target.value)}><option value="">Unassigned</option>{waiters.map((waiter) => <option value={waiter.user.id} key={waiter.id}>{waiter.user.name}</option>)}</select></label>
         <div className="table-session-actions">
-          {table.activeSession ? <><span className="table-session-expiry">Session active until {new Date(table.activeSession.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><button className="button button-light button-small" type="button" onClick={() => startSession(table)}><QrCode size={14} /> Rotate session QR</button><button className="text-button text-danger" type="button" onClick={() => settleTable(table)}><Receipt size={14} /> Settle & clean</button></>
+          {table.activeSession ? <><span className="table-session-expiry">Session active until {new Date(table.activeSession.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><button className="button button-light button-small" type="button" onClick={() => startSession(table)}><QrCode size={14} /> Rotate session QR</button><button className="text-button text-danger" type="button" onClick={() => requestSettlement(table)}><Receipt size={14} /> Settle & clean</button></>
             : table.status === 'cleaning' ? <button className="button button-dark button-small" type="button" onClick={() => confirmClean(table)}><Check size={14} /> Confirm cleaned</button>
               : <button className="button button-dark button-small" type="button" onClick={() => startSession(table)}><QrCode size={14} /> Start secure session</button>}
         </div>
         {sessionQr?.tableId === table._id && <div className="table-session-qr"><QRCodeSVG value={sessionQr.url} size={180} level="M" includeMargin /><strong>Rotating ordering QR</strong><span>Show this code to guests at the table. The code expires {new Date(sessionQr.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} or at settlement.</span><button className="text-button" type="button" onClick={() => setSessionQr(null)}>Hide QR</button></div>}
       </article>)}
     </div>
+    <ConfirmationDialog open={Boolean(confirmation)} title={confirmation?.title} description={confirmation?.description} confirmLabel={confirmation?.confirmLabel} onCancel={() => setConfirmation(null)} onConfirm={async () => {
+      const action = confirmation?.action;
+      setConfirmation(null);
+      await action?.();
+    }} />
   </section>;
 }
 

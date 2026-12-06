@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ClipboardList, LogOut, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowRight, ClipboardList, LogOut, ShieldCheck, UserRound, UtensilsCrossed } from 'lucide-react';
 import { Brand } from '../components/Shell';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -46,6 +46,7 @@ export function CustomerDashboard() {
       <Brand />
       <nav aria-label="Customer navigation">
         <Link to="/menu">Menu</Link>
+        <Link to="/customer"><UtensilsCrossed size={15} /> Dining hub</Link>
         <button type="button" onClick={signOut}><LogOut size={15} /> Sign out</button>
       </nav>
     </header>

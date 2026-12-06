@@ -4,6 +4,7 @@ import { Leaf, Pencil, Plus, Search, Trash2, UtensilsCrossed, X } from 'lucide-r
 import { Brand } from '../components/Shell';
 import { useToast } from '../components/Toast';
 import { api, getErrorMessage } from '../lib/api';
+import { demoCategories, mockMenuService } from '../services/mockMenuService';
 
 const money = (amount) => `USD ${Number(amount).toFixed(2)}`;
 const parsePricedOptions = (value) => value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
@@ -33,11 +34,19 @@ export function PublicMenuPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [demoMode, setDemoMode] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
+    if (import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true') {
+      setCategories(demoCategories);
+      setItems(mockMenuService.list(filters));
+      setDemoMode(true);
+      setLoading(false);
+      return () => { active = false; };
+    }
     Promise.all([
       api.get('/menu/categories'),
       api.get('/menu', { params: filters }),
@@ -45,8 +54,12 @@ export function PublicMenuPage() {
       if (!active) return;
       setCategories(categoryResponse.data.categories);
       setItems(itemResponse.data.items);
+      setDemoMode(false);
     }).catch((requestError) => {
-      if (active) setError(getErrorMessage(requestError));
+      if (active) {
+        setDemoMode(false);
+        setError(getErrorMessage(requestError));
+      }
     }).finally(() => {
       if (active) setLoading(false);
     });
@@ -66,6 +79,7 @@ export function PublicMenuPage() {
       <p>Explore the dishes prepared fresh by our kitchen. Ask our team about ingredients or allergens before ordering.</p>
     </section>
     <section className="menu-content" aria-label="Restaurant menu">
+      {demoMode && <p className="ui-demo-note" role="status">Showing the local sample menu. Live menu data is not connected.</p>}
       <form className="menu-filters" onSubmit={searchMenu}>
         <label className="menu-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search dishes" aria-label="Search dishes" /><button className="button button-dark button-small" type="submit">Search</button></label>
         <select aria-label="Filter by dietary preference" value={filters.dietaryType || ''} onChange={(event) => setFilters((current) => ({ ...current, dietaryType: event.target.value || undefined }))}>

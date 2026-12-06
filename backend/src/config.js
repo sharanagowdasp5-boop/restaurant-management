@@ -4,12 +4,26 @@ import { fileURLToPath } from 'node:url';
 
 dotenv.config({ path: resolve(dirname(fileURLToPath(import.meta.url)), '../.env') });
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const developmentOrigins = nodeEnv === 'production' ? [] : [
+  'http://localhost:3000',
+  'http://localhost:4173',
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://localhost:5175',
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:4173',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
+  'http://127.0.0.1:5175',
+];
 const required = ['MONGODB_URI', 'JWT_SECRET'];
 const missing = required.filter((key) => !process.env[key]);
-const clientOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+const configuredClientOrigins = (process.env.CLIENT_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+const clientOrigins = [...new Set([...configuredClientOrigins, ...developmentOrigins])];
 
 if (missing.length) {
   throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
@@ -17,6 +31,17 @@ if (missing.length) {
 
 if (process.env.JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET must be at least 32 characters long');
+}
+
+if (nodeEnv === 'production' && !configuredClientOrigins.some((origin) => {
+  try {
+    const parsedOrigin = new URL(origin);
+    return parsedOrigin.protocol === 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsedOrigin.hostname);
+  } catch {
+    return false;
+  }
+})) {
+  throw new Error('CLIENT_ORIGIN must include the exact deployed HTTPS frontend origin in production.');
 }
 
 const mongoUri = process.env.MONGODB_URI.trim();
@@ -46,7 +71,7 @@ if (!clientOrigins.length || clientOrigins.some((origin) => {
 }
 
 export const config = {
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv,
   port: Number(process.env.PORT) || 5000,
   clientOrigin: clientOrigins[0],
   clientOrigins,

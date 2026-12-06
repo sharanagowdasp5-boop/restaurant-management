@@ -409,6 +409,33 @@ test('MongoDB authentication supports direct registration, password links, role 
     message: 'Database connection unavailable',
     database: 'disconnected',
   });
+  const allowedOrigin = 'http://localhost:5175';
+  const preflight = await fetch(`${origin}/api/auth/login`, {
+    method: 'OPTIONS',
+    headers: {
+      origin: allowedOrigin,
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'content-type',
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), allowedOrigin);
+  assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
+  assert.match(preflight.headers.get('access-control-allow-methods'), /\bOPTIONS\b/);
+
+  const allowedInvalidRegistration = await fetch(`${origin}/api/auth/register`, {
+    method: 'POST',
+    headers: { origin: allowedOrigin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(allowedInvalidRegistration.status, 400);
+  assert.equal(allowedInvalidRegistration.headers.get('access-control-allow-origin'), allowedOrigin);
+  const deniedOrigin = await fetch(`${origin}/api/auth/register`, {
+    method: 'POST',
+    headers: { origin: 'https://untrusted.example', 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(deniedOrigin.status, 403);
   assert.equal((await fetch(`${origin}/api/tables`)).status, 401);
   assert.equal((await fetch(`${origin}/api/menu/manage`)).status, 401);
   assert.equal((await fetch(`${origin}/api/dining/menu`)).status, 401);

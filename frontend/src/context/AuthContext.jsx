@@ -7,16 +7,22 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const demoMode = import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
 
   useEffect(() => {
+    if (demoMode) {
+      setLoading(false);
+      return undefined;
+    }
     api.get('/auth/me')
       .then(({ data }) => setUser(data.user))
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
-  }, []);
+    return undefined;
+  }, [demoMode]);
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user || user.isDemo) return undefined;
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, {
       withCredentials: true,
       autoConnect: false,
@@ -29,6 +35,21 @@ export function AuthProvider({ children }) {
     user,
     loading,
     setUser,
+    demoMode,
+    createDemoSession(role) {
+      if (!demoMode) throw new Error('Demo sign-in is available only in development mode.');
+      const firstName = role[0].toUpperCase() + role.slice(1);
+      const demoUser = {
+        id: `demo-${role}`,
+        name: `DineFlow ${firstName}`,
+        email: `${role}@dineflow.demo`,
+        role,
+        status: 'active',
+        isDemo: true,
+      };
+      setUser(demoUser);
+      return demoUser;
+    },
     async login(credentials) {
       const { data } = await api.post('/auth/login', credentials);
       setUser(data.user);
@@ -40,10 +61,14 @@ export function AuthProvider({ children }) {
       return data.user;
     },
     async logout() {
+      if (user?.isDemo) {
+        setUser(null);
+        return;
+      }
       await api.post('/auth/logout');
       setUser(null);
     },
-  }), [user, loading]);
+  }), [demoMode, user, loading]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
